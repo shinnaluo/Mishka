@@ -271,7 +271,11 @@ object NotificationHelper {
 
     // === 按应用自动连接（root 通路）===
 
-    fun buildAppTriggerNotification(context: Context, waitingRoot: Boolean = false): Notification {
+    fun buildAppTriggerNotification(
+        context: Context,
+        waitingRoot: Boolean = false,
+        detail: String? = null,
+    ): Notification {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
@@ -280,14 +284,15 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        val base = context.getString(
+            if (waitingRoot) R.string.notification_app_trigger_waiting_root
+            else R.string.notification_app_trigger_service_content,
+        )
+        val text = if (detail.isNullOrEmpty()) base else "$base · $detail"
+
         return Notification.Builder(context, CHANNEL_APP_TRIGGER_STATUS)
             .setContentTitle(context.getString(R.string.notification_app_trigger_title))
-            .setContentText(
-                context.getString(
-                    if (waitingRoot) R.string.notification_app_trigger_waiting_root
-                    else R.string.notification_app_trigger_service_content,
-                ),
-            )
+            .setContentText(text)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentIntent(pendingIntent)
             .setOngoing(true)

@@ -26,6 +26,7 @@
     <string name="notification_app_trigger_title">Connect by App</string>
     <string name="notification_app_trigger_service_content">Watching the process state of the listed apps</string>
     <string name="notification_app_trigger_waiting_root">Waiting for root: allow Mishka in Magisk / KernelSU</string>
+    <string name="notification_app_trigger_last_start">Last start: detect %1$s + core %2$s</string>
     <string name="notification_app_trigger_need_vpn">VPN permission needed: open Mishka and connect once</string>
     <string name="notification_wifi_policy_stop_enter">Matched Wi-Fi, proxy service stopped</string>
     <string name="notification_wifi_policy_stop_leave">Left matched Wi-Fi, proxy service restarted</string>
