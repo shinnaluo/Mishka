@@ -31,6 +31,12 @@ interface SubscriptionRepository {
     /** 立即返回已选订阅 ID，不等待订阅列表 Flow 回填。 */
     fun getActiveId(): String?
 
+    /**
+     * 自定义排序：写入「订阅 id 顺序」。列表、批量更新、失效自动切换都按它走，
+     * 未出现的 id 保持仓库原始顺序排在末尾。
+     */
+    fun setOrder(ids: List<String>)
+
     suspend fun create(
         type: ProfileType,
         name: String,

@@ -119,38 +119,9 @@ fun SettingsScreen(
             groupedCardItems(
                 keyPrefix = "settings_network",
                 items = buildList {
-                    add(CardItem("vpnSettings") {
-                        ArrowPreference(
-                            title = stringResource(R.string.settings_vpn_settings),
-                            summary = stringResource(R.string.settings_vpn_summary),
-                            onClick = onNavigateVpnSettings,
-                            holdDownState = selectedRoute is Route.VpnSettings,
-                        )
-                    })
-                    add(CardItem("override") {
-                        ArrowPreference(
-                            title = stringResource(R.string.settings_override_settings),
-                            summary = stringResource(R.string.settings_override_summary),
-                            onClick = onNavigateNetworkSettings,
-                            holdDownState = selectedRoute is Route.NetworkSettings,
-                        )
-                    })
-                    add(CardItem("meta") {
-                        ArrowPreference(
-                            title = stringResource(R.string.settings_meta_settings),
-                            summary = stringResource(R.string.settings_meta_summary),
-                            onClick = onNavigateMetaSettings,
-                            holdDownState = selectedRoute is Route.MetaSettings,
-                        )
-                    })
-                    add(CardItem("externalControl") {
-                        ArrowPreference(
-                            title = stringResource(R.string.external_control_title),
-                            summary = stringResource(R.string.settings_external_control_summary),
-                            onClick = onNavigateExternalControl,
-                            holdDownState = selectedRoute is Route.ExternalControl,
-                        )
-                    })
+                    // VPN / 覆写（NetworkSettings）/ Meta / 外部控制器四项已从入口移除：
+                    // 默认值按「通用最优」固化在代码里，自用场景不需要这些开关。
+                    // 路由与页面本身保留，直接从 Route 进来仍可用，不再占用设置列表。
                     add(CardItem("automation") {
                         ArrowPreference(
                             title = stringResource(R.string.automation_title),

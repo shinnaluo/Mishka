@@ -72,6 +72,19 @@ class SubscriptionRepositoryImpl(
     override val subscriptions: StateFlow<ImmutableList<Subscription>> = _subscriptions.asStateFlow()
 
     /**
+     * 用户自定义排序（逗号分隔 uuid）。存在 SharedPreferences 而不是新加 DB 列：
+     * 排序是纯视图偏好，进 DB 就要写迁移、还要进备份格式，代价远大于收益。
+     */
+    private val _order = MutableStateFlow(storage.getString(StorageKeys.SUBSCRIPTION_ORDER, ""))
+
+    override fun setOrder(ids: List<String>) {
+        val joined = ids.filter { it.isNotBlank() }.joinToString(",")
+        if (_order.value == joined) return
+        _order.value = joined
+        storage.putString(StorageKeys.SUBSCRIPTION_ORDER, joined)
+    }
+
+    /**
      * mihomo runtime 聚合后的 active 订阅 live 流量。绑定 subscriptionId 避免用户切 active
      * 不 restart 时把旧 active 的 provider 数据归属到新 active。HomeViewModel 在 loadConfig
      * 拿到 providers 后推一次；mihomo 停止时清空。
@@ -108,17 +121,37 @@ class SubscriptionRepositoryImpl(
     }
 
     private suspend fun collectProfiles() {
-        combine(importedDao.getAllFlow(), _activeUuid, _liveProvider) { entities, activeId, live ->
+        combine(importedDao.getAllFlow(), _activeUuid, _liveProvider, _order) { entities, activeId, live, order ->
             // pending 一次取回建表：逐条 queryByUUID 会让任意 imported 写入 / active 切换 /
             // live 推送都放大成 N 次查询
             val pendingMap = pendingDao.queryAll().associateBy { it.uuid }
             entities.map { resolveProfile(it, pendingMap[it.uuid], activeId, live) }
+                .sortedWith(orderComparator(order))
                 .toPersistentList()
             // 目录 mtime 是阻塞 stat，appScope 跑在 Default
         }.flowOn(Dispatchers.IO).collect { subs ->
             _subscriptions.value = subs
         }
     }
+
+    /**
+     * 按 `SUBSCRIPTION_ORDER` 排序；未出现在顺序里的 id 保持仓库原始顺序排末尾
+     * （`sortedWith` 是稳定排序，比较器返回相等即保留原序）。
+     */
+    private fun orderComparator(order: String): Comparator<Subscription> {
+        if (order.isBlank()) return Comparator { _, _ -> 0 }
+        val rank = rankMap(order)
+        return Comparator { a, b ->
+            val ra = rank[a.id] ?: Int.MAX_VALUE
+            val rb = rank[b.id] ?: Int.MAX_VALUE
+            ra.compareTo(rb)
+        }
+    }
+
+    private fun rankMap(order: String): Map<String, Int> = order.split(',')
+        .filter { it.isNotBlank() }
+        .withIndex()
+        .associate { it.value to it.index }
 
     /** 串行发布订阅文件与 Room 数据；VPN 在同一把锁下读取已发布版本。 */
     suspend fun <T> withProfileLock(block: suspend () -> T): T = profileLock.withLock { block() }
@@ -337,7 +370,9 @@ class SubscriptionRepositoryImpl(
             selectionDao.removeByUUID(uuid)
         }
         if (wasActive) {
-            val remaining = importedDao.queryAllUUIDs()
+            // 删掉 active 后接手的第一条也要按用户排序走，否则自动切换会跳过顺序里的首位
+            val rank = rankMap(_order.value)
+            val remaining = importedDao.queryAllUUIDs().sortedBy { rank[it] ?: Int.MAX_VALUE }
             setActive(remaining.firstOrNull() ?: "")
         }
         // Room 是所有权来源。中途退出时，启动清理会回收未删除的目录。

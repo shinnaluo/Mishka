@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -14,6 +15,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -91,6 +95,7 @@ fun SubscriptionScreen(
         },
         onEdit = onNavigateEdit,
         onCancelUpdate = { viewModel.cancelCurrentUpdate() },
+        onReorder = { ids -> viewModel.reorderSubscriptions(ids) },
     )
 }
 
@@ -105,10 +110,12 @@ private fun SubscriptionScreenContent(
     onDelete: (String) -> Unit = {},
     onEdit: (String) -> Unit = {},
     onCancelUpdate: () -> Unit = {},
+    onReorder: (List<String>) -> Unit = {},
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberBlurBackdrop()
     val blurActive = backdrop != null
+    var showOrderDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -118,6 +125,13 @@ private fun SubscriptionScreenContent(
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {},
                     actions = {
+                        if (uiState.subscriptions.size > 1) {
+                            TopBarIconButton(
+                                onClick = { showOrderDialog = true },
+                                glassIcon = AppSymbols.Sort1,
+                                contentDescription = stringResource(R.string.subscription_order_title),
+                            )
+                        }
                         if (uiState.subscriptions.any { it.url.isNotBlank() }) {
                             TopBarIconButton(
                                 onClick = onUpdateAll,
@@ -234,6 +248,101 @@ private fun SubscriptionScreenContent(
             title = title,
             onCancel = onCancelUpdate,
         )
+    }
+
+    SubscriptionOrderDialog(
+        show = showOrderDialog,
+        subscriptions = uiState.subscriptions,
+        onDismiss = { showOrderDialog = false },
+        onConfirm = { ids ->
+            showOrderDialog = false
+            onReorder(ids)
+        },
+    )
+}
+
+/**
+ * 自定义排序弹窗：用上下按钮而不是拖拽——列表项高度不一，拖拽要接管 Lazy 手势，
+ * 换来的收益远小于维护成本；顺序本身也会被「失效自动切换」复用，需要的是稳定结果。
+ */
+@Composable
+private fun SubscriptionOrderDialog(
+    show: Boolean,
+    subscriptions: List<Subscription>,
+    onDismiss: () -> Unit,
+    onConfirm: (List<String>) -> Unit,
+) {
+    var ordered by remember(subscriptions) {
+        mutableStateOf(subscriptions.map { it.id to it.name.ifBlank { "" } })
+    }
+
+    fun move(from: Int, to: Int) {
+        if (to !in ordered.indices) return
+        ordered = ordered.toMutableList().apply { add(to, removeAt(from)) }
+    }
+
+    GlassDialog(
+        show = show,
+        backdrop = LocalPageBackdrop.current,
+        title = stringResource(R.string.subscription_order_title),
+        summary = stringResource(R.string.subscription_order_summary),
+        onDismissRequest = onDismiss,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 340.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            ordered.forEachIndexed { index, (_, name) ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = name.ifBlank { stringResource(R.string.subscription_config) },
+                        modifier = Modifier.weight(1f),
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    IconButton(
+                        onClick = { move(index, index - 1) },
+                        enabled = index > 0,
+                        minHeight = 32.dp,
+                        minWidth = 32.dp,
+                    ) {
+                        Text("↑", fontSize = 18.sp)
+                    }
+                    IconButton(
+                        onClick = { move(index, index + 1) },
+                        enabled = index < ordered.lastIndex,
+                        minHeight = 32.dp,
+                        minWidth = 32.dp,
+                    ) {
+                        Text("↓", fontSize = 18.sp)
+                    }
+                }
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            GlassDialogTextButton(
+                text = stringResource(R.string.common_cancel),
+                modifier = Modifier.weight(1f),
+                onClick = onDismiss,
+            )
+            GlassDialogTextButton(
+                text = stringResource(R.string.common_confirm),
+                modifier = Modifier.weight(1f),
+                role = GlassDialogButtonRole.Primary,
+                onClick = { onConfirm(ordered.map { it.first }) },
+            )
+        }
     }
 }
 

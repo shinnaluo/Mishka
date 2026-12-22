@@ -86,6 +86,12 @@ class AppTriggerService : AccessibilityService() {
         idleJob = scope.launch {
             delay(IDLE_GRACE_MS)
             if (isForeground(watched)) return@launch
+            // root 可用时直接看进程：名单内一个活进程都没有就是真退出，不必再等采样窗口。
+            // 有一条活进程（哪怕只是 cached）就继续走流量判定，避免把后台下载当成退出
+            if (rootSaysAllGone(watched)) {
+                stopByTrigger()
+                return@launch
+            }
             val first = trafficBytes(watched)
             delay(IDLE_SAMPLE_MS)
             if (isForeground(watched)) return@launch
@@ -93,10 +99,24 @@ class AppTriggerService : AccessibilityService() {
             // 采样不可用（ROM 不提供 /proc/net 统计）时宁可不关
             if (first < 0 || second < 0) return@launch
             if (second - first > IDLE_MAX_BYTES) return@launch
-            if (ProxyServiceBridge.state.value.state != ProxyState.Running) return@launch
-            controller.stop()
-            startedByTrigger = false
+            stopByTrigger()
         }
+    }
+
+    private fun stopByTrigger() {
+        if (ProxyServiceBridge.state.value.state != ProxyState.Running) return
+        controller.stop()
+        startedByTrigger = false
+    }
+
+    /** true = root 明确报告名单内已无活进程；false = 无 root 或仍有活进程。 */
+    private suspend fun rootSaysAllGone(watched: Set<String>): Boolean {
+        val uids = watched.mapNotNull { pkg ->
+            runCatching { packageManager.getApplicationInfo(pkg, 0).uid }.getOrNull()?.let { pkg to it }
+        }.toMap()
+        if (uids.isEmpty()) return false
+        val alive = RootProbe.activePackages(uids) ?: return false
+        return alive.isEmpty()
     }
 
     private fun isForeground(watched: Set<String>): Boolean {

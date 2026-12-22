@@ -17,6 +17,10 @@ object StorageKeys {
     const val ACTIVE_PROFILE_NAME = "active_profile_name"
     const val SUBSCRIPTION_UPDATE_VIA_PROXY = "subscription_update_via_proxy"
 
+    /** 订阅自定义排序（逗号分隔的 uuid）与「按序自动切换」开关。 */
+    const val SUBSCRIPTION_ORDER = "subscription_order"
+    const val SUBSCRIPTION_AUTO_FAILOVER = "subscription_auto_failover"
+
     // 更新 active 订阅后自动重启代理，默认开；理由见 ProxyServiceController.restartAfterProfileUpdate
     const val RESTART_AFTER_PROFILE_UPDATE = "restart_after_profile_update"
 

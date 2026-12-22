@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.Icon
 import top.yukonga.mishka.MainActivity
 import top.yukonga.mishka.R
 import top.yukonga.mishka.service.NotificationHelper.PROFILE_PROGRESS_ID_BASE
@@ -22,6 +23,9 @@ object NotificationHelper {
     // VPN 服务通知
     private const val CHANNEL_VPN = "mishka_vpn"
     const val NOTIFICATION_ID_VPN = 1
+
+    /** 通知快捷动作的 PendingIntent requestCode 基数；动态通知另起一组，避免互相覆盖。 */
+    private const val QUICK_ACTION_REQUEST_BASE = 0x2000
 
     // 配置更新进度通知
     private const val CHANNEL_PROFILE_STATUS = "mishka_profile_status"
@@ -97,6 +101,31 @@ object NotificationHelper {
 
     // === VPN 通知 ===
 
+    /**
+     * 通知栏快捷动作。用 broadcast 而不是拉起 Activity：不需要窗口、不打断当前应用，
+     * 也不会触发后台启动 Activity 的限制。
+     */
+    private fun quickActions(context: Context, requestCodeBase: Int): Array<Notification.Action> {
+        fun action(action: String, titleRes: Int, offset: Int): Notification.Action {
+            val intent = Intent(context, QuickActionReceiver::class.java).setAction(action)
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                requestCodeBase + offset,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            return Notification.Action.Builder(
+                Icon.createWithResource(context, R.drawable.ic_launcher_foreground),
+                context.getString(titleRes),
+                pendingIntent,
+            ).build()
+        }
+        return arrayOf(
+            action(QuickActionReceiver.ACTION_FASTEST_NODE, R.string.notification_action_fastest_node, 0),
+            action(QuickActionReceiver.ACTION_NEXT_SUBSCRIPTION, R.string.notification_action_next_subscription, 1),
+        )
+    }
+
     fun buildNotification(context: Context, title: String, content: String): Notification {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -106,6 +135,7 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        val actions = quickActions(context, QUICK_ACTION_REQUEST_BASE)
         return Notification.Builder(context, CHANNEL_VPN)
             .setContentTitle(title)
             .setContentText(content)
@@ -114,6 +144,8 @@ object NotificationHelper {
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            .addAction(actions[0])
+            .addAction(actions[1])
             .build()
     }
 
@@ -149,6 +181,7 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        val actions = quickActions(context, QUICK_ACTION_REQUEST_BASE + 2)
         return Notification.Builder(context, CHANNEL_VPN)
             .setContentTitle("$profileName • $uploadTotal↑ $downloadTotal↓")
             .setContentText("$uploadSpeed↑ $downloadSpeed↓")
@@ -159,6 +192,8 @@ object NotificationHelper {
             .setShowWhen(false)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            .addAction(actions[0])
+            .addAction(actions[1])
             .build()
     }
 

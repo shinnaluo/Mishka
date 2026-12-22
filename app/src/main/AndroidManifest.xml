@@ -143,6 +143,11 @@
                 android:resource="@xml/app_trigger" />
         </service>
 
+        <!-- 通知栏快捷动作（换订阅 / 最优节点）落地端：广播入口，不出窗口、不打断当前应用 -->
+        <receiver
+            android:name=".service.QuickActionReceiver"
+            android:exported="false" />
+
         <service
             android:name=".service.MishkaTileService"
             android:exported="true"

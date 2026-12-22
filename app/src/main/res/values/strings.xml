@@ -578,4 +578,15 @@
     <string name="meta_age_copy_secret">Copy Secret Key</string>
     <string name="meta_age_copy_public">Copy Public Key</string>
     <string name="meta_age_keygen_failed">Failed to generate key pair</string>
+<string name="notification_action_fastest_node">Fastest</string>
+    <string name="notification_action_next_subscription">Next profile</string>
+    <string name="quick_action_proxy_not_running">Proxy is not running</string>
+    <string name="quick_action_no_other_subscription">No other profile to switch to</string>
+    <string name="quick_action_switched">Switched to %1$s</string>
+    <string name="quick_action_fastest_group">Now using auto group: %1$s</string>
+    <string name="quick_action_fastest_node">Fastest node: %1$s · %2$d ms</string>
+    <string name="quick_action_no_node_alive">No node responded</string>
+    <string name="notification_switched_subscription">Active profile is exhausted, switched to %1$s</string>
+    <string name="subscription_order_title">Reorder profiles</string>
+    <string name="subscription_order_summary">The order also decides which profile auto failover picks next</string>
 </resources>

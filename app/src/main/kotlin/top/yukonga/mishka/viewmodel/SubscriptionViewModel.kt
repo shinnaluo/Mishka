@@ -187,6 +187,11 @@ class SubscriptionViewModel(
         return true
     }
 
+    /** 保存自定义排序。顺序同时决定「失效自动切换」的次序。 */
+    fun reorderSubscriptions(ids: List<String>) {
+        repository.setOrder(ids)
+    }
+
     /**
      * 串行批量更新所有 URL 订阅。ProfileProcessor.processLock 已保证串行，这里显式 await
      * 便于每次只推进一条目的进度，避免并发 launch 让 `updateAll.currentName` 乱跳。

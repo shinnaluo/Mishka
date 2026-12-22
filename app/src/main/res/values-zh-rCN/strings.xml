@@ -576,4 +576,15 @@
     <string name="meta_age_copy_secret">复制私钥</string>
     <string name="meta_age_copy_public">复制公钥</string>
     <string name="meta_age_keygen_failed">生成密钥对失败</string>
+<string name="notification_action_fastest_node">最优节点</string>
+    <string name="notification_action_next_subscription">换订阅</string>
+    <string name="quick_action_proxy_not_running">代理未运行</string>
+    <string name="quick_action_no_other_subscription">没有其它订阅可切</string>
+    <string name="quick_action_switched">已切换到 %1$s</string>
+    <string name="quick_action_fastest_group">已切到自动选择组：%1$s</string>
+    <string name="quick_action_fastest_node">最快节点：%1$s · %2$d ms</string>
+    <string name="quick_action_no_node_alive">没有节点测通</string>
+    <string name="notification_switched_subscription">当前订阅已用尽，已切换到 %1$s</string>
+    <string name="subscription_order_title">订阅排序</string>
+    <string name="subscription_order_summary">顺序同时决定失效自动切换先切到谁</string>
 </resources>

@@ -16,7 +16,11 @@ import org.koin.android.ext.android.inject
 import top.yukonga.mishka.R
 import top.yukonga.mishka.data.database.getAppDatabase
 import top.yukonga.mishka.data.repository.ProfileProcessor
+import top.yukonga.mishka.domain.repository.SubscriptionRepository
+import top.yukonga.mishka.platform.PlatformStorage
 import top.yukonga.mishka.platform.ProxyServiceController
+import top.yukonga.mishka.platform.StorageKeys
+import top.yukonga.mishka.platform.showToast
 import top.yukonga.mishka.util.describe
 import top.yukonga.mishka.service.TransitionWakeLock.releaseQuietly
 
@@ -42,6 +46,8 @@ class ProfileWorker : Service() {
     private val updateScheduler: ProfileUpdateScheduler by inject()
 
     private val serviceController: ProxyServiceController by inject()
+
+    private val repository: SubscriptionRepository by inject()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -165,6 +171,7 @@ class ProfileWorker : Service() {
 
             NotificationHelper.notifyProfileUpdateSuccess(this, imported.name)
             Log.i(TAG, "Profile ${imported.name} updated successfully")
+            maybeFailover(uuid)
             // 下次闹钟不在这里布置：update 写回 imported 表会让 ProfileUpdateScheduler 的
             // Flow 重新对账，按刚刷新的 config.yaml mtime 续期
         } catch (e: CancellationException) {
@@ -177,6 +184,25 @@ class ProfileWorker : Service() {
         } finally {
             notificationManager.cancel(statusId)
         }
+    }
+
+    /**
+     * 订阅刷新完顺手判一次「当前订阅是否还有效」：到期或超额就按用户排序切到下一条，
+     * 代理在跑时立刻换线。判定口径见 [SubscriptionFailover]，只在证据确定时才动手。
+     */
+    private fun maybeFailover(uuid: String) {
+        if (PlatformStorage(this).getString(StorageKeys.SUBSCRIPTION_AUTO_FAILOVER, "true") != "true") return
+        if (repository.getActiveId() != uuid) return
+        val list = repository.subscriptions.value
+        val current = list.firstOrNull { it.id == uuid } ?: return
+        if (!SubscriptionFailover.isUnusable(current)) return
+        val next = SubscriptionFailover.nextUsable(list, uuid) ?: return
+        SubscriptionFailover.apply(repository, serviceController, next)
+        Log.i(TAG, "Active profile unusable, switched to ${next.name}")
+        showToast(
+            getString(R.string.notification_switched_subscription, next.name.ifBlank { "Mishka" }),
+            long = true,
+        )
     }
 
     companion object {

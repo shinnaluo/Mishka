@@ -41,8 +41,10 @@ room3 {
 }
 val allAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
 // 4 个 ABI 的 Go+cgo 交叉编译是构建时间主体，CI 用 -Pmishka.abis=arm64-v8a 只出目标包
+// 本 fork 只发 arm64-v8a（自用机器全是 arm64，四 ABI 会把 CI runner 磁盘撑爆）。
+// 需要兼容包时显式传 -Pmishka.abis=arm64-v8a,armeabi-v7a
 val supportedAbis = providers.gradleProperty("mishka.abis")
-    .orElse(allAbis.joinToString(","))
+    .orElse("arm64-v8a")
     .get()
     .split(",")
     .map { it.trim() }
