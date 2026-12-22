@@ -39,7 +39,19 @@ dependencies {
 room3 {
     schemaDirectory("$projectDir/schemas")
 }
-val supportedAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+val allAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+// 4 个 ABI 的 Go+cgo 交叉编译是构建时间主体，CI 用 -Pmishka.abis=arm64-v8a 只出目标包
+val supportedAbis = providers.gradleProperty("mishka.abis")
+    .orElse(allAbis.joinToString(","))
+    .get()
+    .split(",")
+    .map { it.trim() }
+    .filter { it.isNotEmpty() }
+    .also { requested ->
+        require(requested.isNotEmpty() && allAbis.containsAll(requested)) {
+            "mishka.abis 只接受 ${allAbis.joinToString()}"
+        }
+    }
 val gitVersionCode = getGitVersionCode()
 
 val properties = Properties()

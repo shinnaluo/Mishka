@@ -1,0 +1,94 @@
+name: Sync upstream
+
+# 私有镜像不是 GitHub fork，「Sync fork」按钮不存在，也没有 Web 上的同步提示。
+# 这里每天拉一次 YuKongA/Mishka：没有本地独有提交就快进 main，
+# 有本地改动就开 PR 交给人判断——不自动合并别人的增量到自己的改动之上。
+on:
+  schedule:
+    - cron: "30 19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: YuKongA/Mishka
+  UPSTREAM_BRANCH: main
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # versionCode 来自 git rev-list --count HEAD，浅克隆会让它偏小
+          fetch-depth: 0
+
+      - name: Fetch upstream
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
+          git fetch --no-tags upstream "${UPSTREAM_BRANCH}"
+
+      - name: Merge upstream
+        id: merge
+        run: |
+          set -euo pipefail
+          UP="upstream/${UPSTREAM_BRANCH}"
+          UP_SHA="$(git rev-parse --short "$UP")"
+          echo "upstream=$UP_SHA" >> "$GITHUB_OUTPUT"
+
+          if git merge-base --is-ancestor "$UP" HEAD; then
+            echo "本地已包含 $UP_SHA，无需同步"
+            echo "result=current" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if git merge-base --is-ancestor HEAD "$UP"; then
+            echo "本地无独有提交，快进到 $UP_SHA"
+            git merge --ff-only "$UP"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+            echo "result=fast-forward" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          BRANCH="upstream-sync/$(date -u +%Y%m%d-%H%M)"
+          git switch -c "$BRANCH"
+          if ! git merge --no-edit "$UP"; then
+            git merge --abort || true
+            {
+              echo "### 上游合并冲突"
+              echo
+              echo "本地改动与上游 \`$UP_SHA\` 冲突，需要在本地手工合并："
+              echo
+              echo '```'
+              echo "git fetch https://github.com/${UPSTREAM_REPO}.git ${UPSTREAM_BRANCH}"
+              echo "git merge FETCH_HEAD"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "result=conflict" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          git push origin "$BRANCH"
+          echo "result=pr" >> "$GITHUB_OUTPUT"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+
+      - name: Open pull request
+        if: steps.merge.outputs.result == 'pr'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh pr create \
+            --base main \
+            --head "${{ steps.merge.outputs.branch }}" \
+            --title "chore: 同步上游 ${{ steps.merge.outputs.upstream }}" \
+            --body "自动合并 \`${UPSTREAM_REPO}\` 的最新提交（合并本身无冲突，冲突不会开 PR）。合并前请过一遍 diff，尤其是 \`app/src/main/native/mishka_core/overlay/\` 下的 patch 是否仍能套用。"
