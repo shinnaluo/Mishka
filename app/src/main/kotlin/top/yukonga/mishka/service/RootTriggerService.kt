@@ -270,8 +270,8 @@ class RootTriggerService : Service() {
         /** shell 意外退出后重开的间隔，避免 su 反复失败时空转 */
         private const val RESTART_DELAY_MS = 5_000L
 
-        /** 名单应用确实不在了之后，再等这么久才关代理，只用来抹平应用间跳转 */
-        private const val STOP_GRACE_MS = 5_000L
+        /** 名单应用确实不在了之后，再等这么久才关代理：只要盖住「应用之间互相跳转」的空档即可 */
+        private const val STOP_GRACE_MS = 2_000L
 
         /** adj 低于此值算「还在使用」；700 是 PREVIOUS_APP_ADJ，900 起是 cached */
         private const val IN_USE_OOM_ADJ = 700
