@@ -58,7 +58,9 @@ fun SubscriptionAddUrlScreen(
     val urlState = rememberTextFieldState(initialText = initialUrl)
     val userAgentState = rememberTextFieldState()
     val ageSecretKeyState = rememberTextFieldState()
-    val intervalState = rememberTextFieldState(initialText = initialIntervalText)
+    val intervalState = rememberTextFieldState(
+        initialText = initialIntervalText.ifBlank { DEFAULT_SUBSCRIPTION_INTERVAL_MINUTES.toString() },
+    )
     val isIntervalValid = parseSubscriptionInterval(intervalState.text) != null
     var importError by rememberSaveable { mutableStateOf("") }
     val error = if (isIntervalValid) importError else stringResource(
