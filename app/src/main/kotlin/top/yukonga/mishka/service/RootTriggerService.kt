@@ -15,9 +15,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.mishka.R
 import top.yukonga.mishka.platform.PlatformStorage
 import top.yukonga.mishka.platform.ProxyServiceBridge
@@ -28,18 +30,20 @@ import top.yukonga.mishka.viewmodel.AppProxyMode
 import java.util.Locale
 
 /**
- * 按应用触发的 root 通路：不需要无障碍，靠常驻 root shell 直接看名单应用的进程。
+ * 按应用触发的 root 通路：不需要无障碍，也不做高频轮询。
  *
- * 为什么不再用无障碍：无障碍服务要用户去系统设置里手工开启，且窗口事件只在前台变化时给一次，
- * 判断「应用是否还在跑」仍要靠流量近似。拿到 root 之后这些都不需要——一次 `su -c` 起一个常驻
- * shell，每 [TICK_SECONDS] 秒扫一遍 /proc，只挑名单内 UID 且 `oom_score_adj < IN_USE_OOM_ADJ`
- * 的进程，把结果按行回吐，本服务据此起停代理。
+ * 两条数据来源，事件优先、心跳保命：
  *
- * 判定阈值取 700（PREVIOUS_APP_ADJ）而不是 900（CACHED）：按 Home 退到桌面后进程还活着，
- * 但 adj 会被调到 700，此时按用户的理解「已经不在用了」，代理应当收掉；仍在播音乐 / 跑前台服务的
- * 应用 adj 在 250 以内，不会被误关。
+ * 1. **事件流**（主）：常驻 logcat 只订阅 am_proc_start 与 am_proc_died 两类事件。
+ *    AMS 在进程创建与死亡时各写一条结构化事件，所以「名单应用起来了」和「名单应用死透了」
+ *    都是系统主动通知；静默期 CPU 完全不醒，比定时扫进程表省一到两个量级。
+ * 2. **心跳**（兜底）：每 HEARTBEAT_MS 扫一次进程表。厂商 ROM 可能裁剪日志缓冲区或丢事件，
+ *    靠这一拍保证「事件全丢」时功能仍然成立，只是慢十来秒。
  *
- * 所有权：只停自己拉起来的会话。用户手动开的代理不会被这里悄悄关掉，手动关掉的也不会被重新拉起。
+ * 判定语义没变：名单内 UID 只要还有 oom_score_adj 低于 IN_USE_OOM_ADJ 的进程就算「在用」，
+ * 进程全部消失才关代理。所以后台放歌、跑下载不会被误关，退回桌面也不会立刻断。
+ *
+ * 所有权：只停自己拉起来的会话。用户手动开的不会被悄悄关掉，手动关掉的也不会被重新拉起。
  */
 class RootTriggerService : Service() {
 
@@ -50,9 +54,13 @@ class RootTriggerService : Service() {
     private var watcherJob: Job? = null
     private var stopJob: Job? = null
     private var stateJob: Job? = null
+    private var confirmJob: Job? = null
 
     @Volatile
-    private var shell: Process? = null
+    private var eventShell: Process? = null
+
+    @Volatile
+    private var heartbeatShell: Process? = null
 
     private var startedByTrigger = false
     private var needsVpnNotified = false
@@ -63,7 +71,7 @@ class RootTriggerService : Service() {
     /** 通知里附带的上一次启动耗时，形如「检测 0.4s + 起核 2.1s」。 */
     private var lastDetail: String? = null
 
-    /** 名单应用第一次被判为在跑的时刻，用来算检测延迟。 */
+    /** 第一次发现名单应用在跑的时刻，用来算检测延迟。 */
     private var detectedAt = 0L
 
     /** 发出启动指令的时刻，用来算起核耗时。 */
@@ -90,9 +98,7 @@ class RootTriggerService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            storage.putString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false")
-            setBootReceiverEnabled(false)
-            stopSelf()
+            disableAndStop()
             return START_NOT_STICKY
         }
         return START_STICKY
@@ -100,13 +106,17 @@ class RootTriggerService : Service() {
 
     override fun onDestroy() {
         stopJob?.cancel()
+        confirmJob?.cancel()
         watcherJob?.cancel()
         stateJob?.cancel()
         scope.cancel()
-        runCatching { shell?.destroy() }
+        runCatching { eventShell?.destroy() }
+        runCatching { heartbeatShell?.destroy() }
         startedByTrigger = false
         super.onDestroy()
     }
+
+    // === 状态与通知 ===
 
     /**
      * 跟代理状态走：跑起来就把状态通知收掉（VPN 自己的通知已经说明了在连），
@@ -211,7 +221,17 @@ class RootTriggerService : Service() {
         }
     }
 
-    /** 单条常驻 shell：名单变了就整条重开，避免在 shell 里维护可变集合。 */
+    private fun enabled(): Boolean =
+        storage.getString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false") == "true"
+
+    private fun disableAndStop() {
+        storage.putString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false")
+        setBootReceiverEnabled(false)
+        stopSelf()
+    }
+
+    // === 采集：事件流 + 心跳 ===
+
     private fun startWatcher() {
         watcherJob?.cancel()
         watcherJob = scope.launch(Dispatchers.IO) {
@@ -222,7 +242,7 @@ class RootTriggerService : Service() {
                 attempts++
                 Log.w(TAG, "waiting for root grant, attempt=$attempts")
                 if (attempts == 1 || attempts % 4 == 0) notifyRootWaiting()
-                if (storage.getString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false") != "true") {
+                if (!enabled()) {
                     stopSelf()
                     return@launch
                 }
@@ -238,41 +258,151 @@ class RootTriggerService : Service() {
             }
             setBootReceiverEnabled(true)
             notifyRootWaiting(waiting = false)
-            while (isActive) {
-                if (storage.getString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false") != "true") {
-                    setBootReceiverEnabled(false)
-                    stopSelf()
-                    return@launch
-                }
-                val uids = watchedUids()
-                if (uids.isEmpty()) {
-                    handleTick(emptySet())
-                    delay(TICK_MS)
-                    continue
-                }
-                val ids = uids.values.toSet()
-                val process = runCatching {
-                    ProcessBuilder(su, "-c", watchScript(ids)).redirectErrorStream(true).start()
-                }.getOrNull()
-                if (process == null) {
-                    Log.w(TAG, "failed to start root shell")
-                    delay(RESTART_DELAY_MS)
-                    continue
-                }
-                shell = process
-                try {
-                    readTicks(process, ids)
-                } finally {
-                    runCatching { process.destroy() }
-                    shell = null
-                }
+            launch { runEventStream(su) }
+            launch { runHeartbeat(su) }
+        }
+    }
+
+    /**
+     * 主通路：只订阅进程启停事件。进程创建事件在进程刚起来时就写入，比任何轮询都早；
+     * 死亡事件只给进程名，所以再补一次存在性确认（同一应用可能有多个进程）。
+     */
+    private suspend fun runEventStream(su: String) {
+        while (currentCoroutineContext().isActive) {
+            if (!enabled()) {
+                disableAndStop()
+                return
+            }
+            val process = runCatching {
+                ProcessBuilder(su, "-c", EVENT_COMMAND).redirectErrorStream(true).start()
+            }.getOrNull()
+            if (process == null) {
+                Log.w(TAG, "failed to start event stream")
                 delay(RESTART_DELAY_MS)
+                continue
+            }
+            eventShell = process
+            try {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    for (line in lines) onEventLine(line)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "event stream interrupted: ${e.javaClass.simpleName}")
+            } finally {
+                runCatching { process.destroy() }
+                eventShell = null
+            }
+            Log.i(TAG, "event stream ended, restarting")
+            delay(RESTART_DELAY_MS)
+        }
+    }
+
+    /** 兜底通路：低频扫一遍进程表。事件全丢时功能仍然成立，只是慢十来秒。 */
+    private suspend fun runHeartbeat(su: String) {
+        while (currentCoroutineContext().isActive) {
+            if (!enabled()) {
+                disableAndStop()
+                return
+            }
+            val ids = watchedUids().values.toSet()
+            if (ids.isEmpty()) {
+                dispatchTick(emptySet())
+                delay(HEARTBEAT_MS)
+                continue
+            }
+            val process = runCatching {
+                ProcessBuilder(su, "-c", heartbeatScript(ids)).redirectErrorStream(true).start()
+            }.getOrNull()
+            if (process == null) {
+                Log.w(TAG, "failed to start heartbeat shell")
+                delay(RESTART_DELAY_MS)
+                continue
+            }
+            heartbeatShell = process
+            try {
+                readTicks(process, ids)
+            } catch (e: Exception) {
+                Log.w(TAG, "heartbeat interrupted: ${e.javaClass.simpleName}")
+            } finally {
+                runCatching { process.destroy() }
+                heartbeatShell = null
+            }
+            delay(RESTART_DELAY_MS)
+        }
+    }
+
+    private fun onEventLine(line: String) {
+        val watched = watchedUids()
+        if (watched.isEmpty()) return
+
+        if (line.contains("am_proc_start")) {
+            val uid = START_EVENT.find(line)?.groupValues?.getOrNull(3)?.toIntOrNull() ?: return
+            if (uid in watched.values) {
+                Log.i(TAG, "event: watched process started, uid=$uid")
+                dispatchTick(setOf(uid))
+            }
+            return
+        }
+
+        // 已经在内存里（cached）的应用被切回前台时不会产生进程创建事件，
+        // 只有 Activity 的 resume 事件，所以这一条必须一起订阅。
+        if (line.contains("am_resume_activity")) {
+            val component = RESUME_EVENT.find(line)?.groupValues?.getOrNull(5) ?: return
+            val pkg = component.substringBefore('/')
+            val uid = watched[pkg] ?: return
+            Log.i(TAG, "event: watched activity resumed, $pkg")
+            dispatchTick(setOf(uid))
+            return
+        }
+
+        if (line.contains("am_proc_died")) {
+            val name = DIED_EVENT.find(line)?.groupValues?.getOrNull(3) ?: return
+            if (watched.keys.any { name == it || name.startsWith("$it:") }) {
+                Log.i(TAG, "event: watched process died, $name")
+                scheduleDeathConfirm()
             }
         }
     }
 
     /**
-     * 阻塞读 shell 的输出：每行一个「仍在使用中的 uid」，[TICK_MARKER] 表示一轮扫完。
+     * 死了一个进程不代表应用没了（多进程很常见），所以再确认一次。
+     * 事件常常成串到达（主进程和子进程一起挂），加一点去抖只扫一遍。
+     */
+    private fun scheduleDeathConfirm() {
+        confirmJob?.cancel()
+        confirmJob = scope.launch(Dispatchers.IO) {
+            delay(CONFIRM_DEBOUNCE_MS)
+            val su = RootProbe.suPath() ?: return@launch
+            val alive = scanOnce(su) ?: return@launch
+            dispatchTick(alive)
+        }
+    }
+
+    /** 一次性扫描：只跑一轮，读到流结束就返回；卡住则超时强杀。 */
+    private suspend fun scanOnce(su: String): Set<Int>? = withContext(Dispatchers.IO) {
+        val ids = watchedUids().values.toSet()
+        if (ids.isEmpty()) return@withContext emptySet<Int>()
+        val process = runCatching {
+            ProcessBuilder(su, "-c", "${scanBody(ids)}; echo $TICK_MARKER").redirectErrorStream(true).start()
+        }.getOrNull() ?: return@withContext null
+        val watchdog = launch {
+            delay(SCAN_TIMEOUT_MS)
+            runCatching { process.destroy() }
+        }
+        try {
+            val text = process.inputStream.bufferedReader().readText()
+            text.lineSequence().mapNotNull { it.trim().toIntOrNull() }.toSet()
+        } catch (e: Exception) {
+            Log.w(TAG, "scanOnce failed: ${e.javaClass.simpleName}")
+            null
+        } finally {
+            watchdog.cancel()
+            runCatching { process.destroy() }
+        }
+    }
+
+    /**
+     * 阻塞读心跳输出：每行一个「仍在使用中的 uid」，TICK_MARKER 表示一轮扫完。
      * 读到流结束（shell 被杀 / 名单被改）就返回，由外层重开。
      */
     private fun readTicks(process: Process, ids: Set<Int>) {
@@ -281,7 +411,7 @@ class RootTriggerService : Service() {
         while (true) {
             val line = reader.readLine() ?: return
             if (line == TICK_MARKER) {
-                handleTick(alive.toSet())
+                dispatchTick(alive.toSet())
                 alive.clear()
                 if (watchedUids().values.toSet() != ids) return
             } else {
@@ -290,14 +420,16 @@ class RootTriggerService : Service() {
         }
     }
 
-    private fun handleTick(aliveUids: Set<Int>) {
-        // 一拍出错绝不能把整条监听循环带走：异常逸出会让定时触发彻底失效，
-        // 表现就是「开关开着但再也不会自动连」。
-        runCatching { dispatchTick(aliveUids) }
+    // === 决策 ===
+
+    private fun dispatchTick(aliveUids: Set<Int>) {
+        // 一拍出错绝不能把整条监听链带走：异常逸出会让自动起停彻底失效。
+        runCatching { decide(aliveUids) }
             .onFailure { Log.w(TAG, "tick failed: ${it.javaClass.simpleName}", it) }
     }
 
-    private fun dispatchTick(aliveUids: Set<Int>) {
+    @Synchronized
+    private fun decide(aliveUids: Set<Int>) {
         val watched = watchedUids()
         val active = watched.isNotEmpty() && watched.values.any { it in aliveUids }
         val state = ProxyServiceBridge.state.value.state
@@ -351,7 +483,8 @@ class RootTriggerService : Service() {
         }
     }
 
-    /** 名单包名 → uid。只在名单变化时重新解析，避免每 3 秒跑一遍 PackageManager。 */
+    /** 名单包名映射到 uid。只在名单变化时重新解析，避免每次事件都跑一遍 PackageManager。 */
+    @Synchronized
     private fun watchedUids(): Map<String, Int> {
         if (storage.getString(StorageKeys.APP_PROXY_MODE, AppProxyMode.AllowAll.name) != AppProxyMode.AllowSelected.name) {
             cachedPackages = emptySet()
@@ -369,17 +502,12 @@ class RootTriggerService : Service() {
     }
 
     /**
-     * 扫描脚本：整轮不产生子进程，全靠 shell 内建命令。
-     *
-     * 早期版本对每个进程分别跑 `stat` / `cat`，Android 上一次 fork 就要几毫秒，一轮四五百个进程
-     * 就是好几秒——这正是「打开应用要等十几二十秒」的原因。现在改成：glob 展开 /proc 下每个 pid 的
-     * oom_score_adj（展开不开进程），用内建 `read` 读内容，只有 adj 达标的少数进程才去读 status 取 uid。
-     * 一轮约十到几十毫秒，于是轮询间隔可以压到 1 秒。
+     * 扫描体：整轮不产生子进程，全靠 shell 内建命令。对每个进程只读 oom_score_adj
+     * （glob 展开不开进程），只有 adj 达标的少数进程才去读 status 取 uid。
      */
-    private fun watchScript(uids: Set<Int>): String {
-        val ids = uids.joinToString(" ")
-        return "while :; do " +
-            "for f in /proc/[0-9]*/oom_score_adj; do " +
+    private fun scanBody(ids: Set<Int>): String {
+        val list = ids.joinToString(" ")
+        return "for f in /proc/[0-9]*/oom_score_adj; do " +
             "read -r a < \"\$f\" 2>/dev/null || continue; " +
             "[ -n \"\$a\" ] || continue; " +
             "[ \"\$a\" -lt $IN_USE_OOM_ADJ ] 2>/dev/null || continue; " +
@@ -389,9 +517,13 @@ class RootTriggerService : Service() {
             "if [ \"\$k\" = \"Uid:\" ]; then u=\$v1; break; fi; " +
             "done < /proc/\$p/status; " +
             "[ -n \"\$u\" ] || continue; " +
-            "case \" $ids \" in *\" \$u \"*) echo \"\$u\";; esac; " +
-            "done; echo $TICK_MARKER; sleep $TICK_SECONDS; done"
+            "case \" $list \" in *\" \$u \"*) echo \"\$u\";; esac; " +
+            "done"
     }
+
+    /** 心跳脚本：先扫一轮再睡，保证启动后立刻有一次基线。 */
+    private fun heartbeatScript(ids: Set<Int>): String =
+        "while :; do ${scanBody(ids)}; echo $TICK_MARKER; sleep $HEARTBEAT_SECONDS; done"
 
     private fun setBootReceiverEnabled(enabled: Boolean) {
         runCatching {
@@ -409,15 +541,28 @@ class RootTriggerService : Service() {
 
         private const val TAG = "RootTriggerService"
 
-        /** 一轮扫描的间隔；脚本已无 fork，半秒一次也几乎不耗电，换来接近即时的起停 */
-        private const val TICK_SECONDS = "0.5"
-        private const val TICK_MS = 500L
+        /**
+         * 事件流命令。标签用 tag:* 显式给全等级，并加引号避免被 shell 当通配符展开；
+         * exec 让 logcat 直接接管这个 shell，省一层进程。
+         */
+        private const val EVENT_COMMAND =
+            "exec logcat -b events -s 'am_proc_start:*' 'am_proc_died:*' 'am_resume_activity:*'"
 
-        /** shell 意外退出后重开的间隔，避免 su 反复失败时空转；太大会导致这段时间完全失去感知 */
+        /** 兜底轮询间隔。事件流正常时它只是保命用，扫一轮约几十毫秒。 */
+        private const val HEARTBEAT_SECONDS = 10
+        private const val HEARTBEAT_MS = HEARTBEAT_SECONDS * 1000L
+
+        /** shell 意外退出后重开的间隔，避免 su 反复失败时空转 */
         private const val RESTART_DELAY_MS = 1_000L
 
         /** 发出一次启动后，这段时间内不再重复下发，等状态落到 Starting */
         private const val START_COOLDOWN_MS = 3_000L
+
+        /** 进程死亡事件的去抖：多进程应用往往连着挂几个，合并成一次确认 */
+        private const val CONFIRM_DEBOUNCE_MS = 200L
+
+        /** 一次性扫描的硬超时，避免 su 卡死后确认流程一直挂着 */
+        private const val SCAN_TIMEOUT_MS = 3_000L
 
         /** 等 root 授权的重试间隔；首次授权会弹 Magisk/KernelSU 对话框，用户点掉即可继续 */
         private const val PROBE_RETRY_MS = 15_000L
@@ -428,5 +573,14 @@ class RootTriggerService : Service() {
         /** adj 低于此值算「还在使用」；700 是 PREVIOUS_APP_ADJ，900 起是 cached */
         private const val IN_USE_OOM_ADJ = 700
         private const val TICK_MARKER = "T"
+
+        /** am_proc_start: [User,PID,UID,Process Name,Type,Component] */
+        private val START_EVENT = Regex("""am_proc_start: \[(\d+),(\d+),(\d+),([^,\]]+)""")
+
+        /** am_proc_died: [User,PID,Process Name,OomAdj] */
+        private val DIED_EVENT = Regex("""am_proc_died: \[(\d+),(\d+),([^,\]]+)""")
+
+        /** am_resume_activity: [User,ActivityRecordId,Token,TaskId,Component] */
+        private val RESUME_EVENT = Regex("""am_resume_activity: \[(\d+),(\d+),(\d+),(\d+),([^,\]]+)""")
     }
 }
