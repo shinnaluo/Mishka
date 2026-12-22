@@ -223,17 +223,27 @@ class RootTriggerService : Service() {
     }
 
     /**
-     * 扫描脚本：只对名单内的 uid 读 oom_score_adj（省掉绝大多数 cat），
-     * 一轮结束打一个标记；`sleep` 由 shell 侧承担，App 不参与唤醒。
+     * 扫描脚本：整轮不产生子进程，全靠 shell 内建命令。
+     *
+     * 早期版本对每个进程分别跑 `stat` / `cat`，Android 上一次 fork 就要几毫秒，一轮四五百个进程
+     * 就是好几秒——这正是「打开应用要等十几二十秒」的原因。现在改成：glob 展开 /proc/*/oom_score_adj
+     * （展开不开进程），用内建 `read` 读内容，只有 adj 达标的少数进程才去读 status 取 uid。
+     * 一轮约十到几十毫秒，于是轮询间隔可以压到 1 秒。
      */
     private fun watchScript(uids: Set<Int>): String {
         val ids = uids.joinToString(" ")
         return "while :; do " +
-            "for d in /proc/[0-9]*; do " +
-            "uid=\$(stat -c %u \$d 2>/dev/null) || continue; " +
-            "case \" $ids \" in *\" \$uid \"*) ;; *) continue;; esac; " +
-            "adj=\$(cat \$d/oom_score_adj 2>/dev/null) || continue; " +
-            "if [ \"\$adj\" -lt $IN_USE_OOM_ADJ ]; then echo \"\$uid\"; fi; " +
+            "for f in /proc/[0-9]*/oom_score_adj; do " +
+            "read -r a < \"\$f\" 2>/dev/null || continue; " +
+            "[ -n \"\$a\" ] || continue; " +
+            "[ \"\$a\" -lt $IN_USE_OOM_ADJ ] 2>/dev/null || continue; " +
+            "p=\${f#/proc/}; p=\${p%%/*}; " +
+            "u=; " +
+            "while read -r k v1 v2 v3 v4; do " +
+            "if [ \"\$k\" = \"Uid:\" ]; then u=\$v1; break; fi; " +
+            "done < /proc/\$p/status; " +
+            "[ -n \"\$u\" ] || continue; " +
+            "case \" $ids \" in *\" \$u \"*) echo \"\$u\";; esac; " +
             "done; echo $TICK_MARKER; sleep $TICK_SECONDS; done"
     }
 
@@ -253,15 +263,15 @@ class RootTriggerService : Service() {
 
         private const val TAG = "RootTriggerService"
 
-        /** 一轮扫描的间隔；比无障碍的窗口事件慢，但换来「进程级」精度 */
-        private const val TICK_SECONDS = 3
+        /** 一轮扫描的间隔；脚本已无 fork，1 秒足够便宜，换来接近即时的起停 */
+        private const val TICK_SECONDS = 1
         private const val TICK_MS = TICK_SECONDS * 1000L
 
         /** shell 意外退出后重开的间隔，避免 su 反复失败时空转 */
         private const val RESTART_DELAY_MS = 5_000L
 
-        /** 名单应用确实不在了之后，再等这么久才关代理，避免应用间跳转来回抖动 */
-        private const val STOP_GRACE_MS = 15_000L
+        /** 名单应用确实不在了之后，再等这么久才关代理，只用来抹平应用间跳转 */
+        private const val STOP_GRACE_MS = 5_000L
 
         /** adj 低于此值算「还在使用」；700 是 PREVIOUS_APP_ADJ，900 起是 cached */
         private const val IN_USE_OOM_ADJ = 700
