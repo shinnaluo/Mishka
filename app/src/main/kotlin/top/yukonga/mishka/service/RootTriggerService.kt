@@ -226,8 +226,8 @@ class RootTriggerService : Service() {
      * 扫描脚本：整轮不产生子进程，全靠 shell 内建命令。
      *
      * 早期版本对每个进程分别跑 `stat` / `cat`，Android 上一次 fork 就要几毫秒，一轮四五百个进程
-     * 就是好几秒——这正是「打开应用要等十几二十秒」的原因。现在改成：glob 展开 /proc/*/oom_score_adj
-     * （展开不开进程），用内建 `read` 读内容，只有 adj 达标的少数进程才去读 status 取 uid。
+     * 就是好几秒——这正是「打开应用要等十几二十秒」的原因。现在改成：glob 展开 /proc 下每个 pid 的
+     * oom_score_adj（展开不开进程），用内建 `read` 读内容，只有 adj 达标的少数进程才去读 status 取 uid。
      * 一轮约十到几十毫秒，于是轮询间隔可以压到 1 秒。
      */
     private fun watchScript(uids: Set<Int>): String {
