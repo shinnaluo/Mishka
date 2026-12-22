@@ -50,6 +50,10 @@ object StorageKeys {
     const val APP_PROXY_MODE = "app_proxy_mode"
     const val APP_PROXY_PACKAGES = "app_proxy_packages"
 
+    // 按应用自动连接是否走 root 通路。true 时由 RootTriggerService 常驻监听进程，
+    // 无障碍服务退居备用（无 root 时才需要用户去系统里开启）
+    const val APP_TRIGGER_ROOT_ENABLED = "app_trigger_root_enabled"
+
     // 代理页设置
     const val PROXY_NODE_SORT_OPTION = "proxy_node_sort_option"
     const val PROXY_GROUP_SHOW_ICONS = "proxy_group_show_icons"

@@ -63,6 +63,8 @@ class AppTriggerService : AccessibilityService() {
     }
 
     private fun watchedPackages(): Set<String> {
+        // root 通路在跑的时候，无障碍这条路径整体让位：两边都在起停代理会互相打架
+        if (storage.getString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false") == "true") return emptySet()
         if (storage.getString(StorageKeys.APP_PROXY_MODE, AppProxyMode.AllowAll.name) != AppProxyMode.AllowSelected.name) {
             return emptySet()
         }

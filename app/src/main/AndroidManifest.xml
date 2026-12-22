@@ -143,6 +143,26 @@
                 android:resource="@xml/app_trigger" />
         </service>
 
+        <!-- 按应用触发的 root 通路：常驻 root shell 扫 /proc，不需要无障碍。 -->
+        <service
+            android:name=".service.RootTriggerService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps a root shell watching whether the user-selected apps are running, so the proxy can start and stop with them." />
+        </service>
+
+        <receiver
+            android:name=".service.AppTriggerRootBootReceiver"
+            android:enabled="false"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!-- 通知栏快捷动作（换订阅 / 最优节点）落地端：广播入口，不出窗口、不打断当前应用 -->
         <receiver
             android:name=".service.QuickActionReceiver"

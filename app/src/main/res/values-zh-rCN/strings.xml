@@ -10,6 +10,8 @@
     <string name="channel_wifi_policy_service_desc">用于 Wi-Fi 自动切换的内部监控服务</string>
     <string name="channel_wifi_policy_event_name">Wi-Fi 自动切换事件</string>
     <string name="channel_wifi_policy_event_desc">Wi-Fi 自动切换改变代理状态时通知</string>
+    <string name="channel_app_trigger_name">按应用自动连接</string>
+    <string name="channel_app_trigger_desc">监听分应用名单进程状态的内部服务，通知静默</string>
 
     <!-- VPN Notifications -->
     <string name="notification_loading">正在启动…</string>
@@ -17,6 +19,9 @@
     <string name="notification_running_content">VPN 已连接</string>
     <string name="notification_wifi_policy_title">Wi-Fi 自动切换</string>
     <string name="notification_wifi_policy_service_content">等待 Wi-Fi 变化</string>
+    <string name="notification_app_trigger_title">按应用自动连接</string>
+    <string name="notification_app_trigger_service_content">正在监听名单应用的进程状态</string>
+    <string name="notification_app_trigger_need_vpn">需要一次 VPN 授权：点开 Mishka 连接一次即可</string>
     <string name="notification_wifi_policy_stop_enter">已匹配 Wi-Fi，代理服务已关闭</string>
     <string name="notification_wifi_policy_stop_leave">已离开匹配 Wi-Fi，代理服务已重新启动</string>
     <string name="notification_wifi_policy_direct_enter">已匹配 Wi-Fi，已切换到 Direct 模式</string>
@@ -332,7 +337,12 @@
     <string name="settings_auto_connect">启动时自动连接</string>
     <string name="settings_auto_connect_summary">打开应用时自动启动可用订阅</string>
     <string name="settings_app_trigger">按应用自动连接</string>
-    <string name="settings_app_trigger_summary">需要在无障碍里开启 Mishka，并把分应用模式设为「仅选中」</string>
+    <string name="settings_app_trigger_summary">名单内应用启动时自动连接，全部退出后关闭（需要 root 或无障碍）</string>
+    <string name="settings_app_trigger_summary_root">已通过 root 监听进程，无需开启无障碍</string>
+    <string name="settings_app_trigger_checking_root">正在检查 root 权限…</string>
+    <string name="settings_app_trigger_root_denied">未获得 root 权限，改用无障碍方式</string>
+    <string name="settings_app_trigger_accessibility">无障碍方式</string>
+    <string name="settings_app_trigger_accessibility_summary">没有 root 时可开启 Mishka 的无障碍服务代替</string>
     <string name="accessibility_service_label">按应用自动连接</string>
     <string name="accessibility_service_description">分应用名单里的应用切到前台时自动开启代理，名单内的应用全部空闲后自动关闭。需要把分应用模式设为「仅选中」。只读取窗口切换，不读取屏幕内容。</string>
     <string name="settings_auto_restart">开机后自动重启</string>

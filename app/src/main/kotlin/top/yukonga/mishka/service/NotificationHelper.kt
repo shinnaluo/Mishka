@@ -46,6 +46,11 @@ object NotificationHelper {
     // 事件通知用固定 id 互相覆盖，只保留最新一条，避免在通知栏堆积历史事件
     private const val NOTIFICATION_ID_WIFI_POLICY_EVENT = 4
 
+    // 按应用自动连接（root 通路）的服务通知与一次性提示
+    private const val CHANNEL_APP_TRIGGER = "mishka_app_trigger"
+    const val NOTIFICATION_ID_APP_TRIGGER = 5
+    private const val NOTIFICATION_ID_APP_TRIGGER_EVENT = 6
+
     /** per 订阅的更新进度通知 id。落在 [PROFILE_PROGRESS_ID_BASE] 之上的独立区间。 */
     fun profileProgressId(uuid: String): Int =
         PROFILE_PROGRESS_ID_BASE + (uuid.hashCode() and 0xFFFF)
@@ -94,6 +99,14 @@ object NotificationHelper {
                     NotificationManager.IMPORTANCE_DEFAULT,
                 ).apply {
                     description = context.getString(R.string.channel_wifi_policy_event_desc)
+                },
+                NotificationChannel(
+                    CHANNEL_APP_TRIGGER,
+                    context.getString(R.string.channel_app_trigger_name),
+                    NotificationManager.IMPORTANCE_MIN,
+                ).apply {
+                    description = context.getString(R.string.channel_app_trigger_desc)
+                    setShowBadge(false)
                 },
             )
         )
@@ -238,6 +251,52 @@ object NotificationHelper {
 
         context.getSystemService(NotificationManager::class.java)
             .notify(NOTIFICATION_ID_WIFI_POLICY_EVENT, notification)
+    }
+
+    // === 按应用自动连接（root 通路）===
+
+    fun buildAppTriggerNotification(context: Context): Notification {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context, NOTIFICATION_ID_APP_TRIGGER, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        return Notification.Builder(context, CHANNEL_APP_TRIGGER)
+            .setContentTitle(context.getString(R.string.notification_app_trigger_title))
+            .setContentText(context.getString(R.string.notification_app_trigger_service_content))
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentIntent(pendingIntent)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            .build()
+    }
+
+    /** 缺 VPN 授权时的一次性提示：root 通路没有 Activity，只能靠通知把用户引回应用连一次。 */
+    fun notifyAppTriggerNeedsVpn(context: Context) {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context, NOTIFICATION_ID_APP_TRIGGER_EVENT, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val notification = Notification.Builder(context, CHANNEL_APP_TRIGGER)
+            .setContentTitle(context.getString(R.string.notification_app_trigger_title))
+            .setContentText(context.getString(R.string.notification_app_trigger_need_vpn))
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .setCategory(Notification.CATEGORY_STATUS)
+            .build()
+
+        context.getSystemService(NotificationManager::class.java)
+            .notify(NOTIFICATION_ID_APP_TRIGGER_EVENT, notification)
     }
 
     // === 配置更新进度通知 ===

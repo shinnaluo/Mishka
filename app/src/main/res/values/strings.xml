@@ -12,6 +12,8 @@
     <string name="channel_wifi_policy_service_desc">Internal monitor service for Wi-Fi auto switching</string>
     <string name="channel_wifi_policy_event_name">Wi-Fi Auto Switch Events</string>
     <string name="channel_wifi_policy_event_desc">Notifications when Wi-Fi auto switch changes proxy state</string>
+    <string name="channel_app_trigger_name">Connect by App</string>
+    <string name="channel_app_trigger_desc">Internal service that watches the listed apps; notifications are silent</string>
 
     <!-- VPN Notifications -->
     <string name="notification_loading">Starting…</string>
@@ -19,6 +21,9 @@
     <string name="notification_running_content">VPN connected</string>
     <string name="notification_wifi_policy_title">Wi-Fi Auto Switch</string>
     <string name="notification_wifi_policy_service_content">Waiting for Wi-Fi changes</string>
+    <string name="notification_app_trigger_title">Connect by App</string>
+    <string name="notification_app_trigger_service_content">Watching the process state of the listed apps</string>
+    <string name="notification_app_trigger_need_vpn">VPN permission needed: open Mishka and connect once</string>
     <string name="notification_wifi_policy_stop_enter">Matched Wi-Fi, proxy service stopped</string>
     <string name="notification_wifi_policy_stop_leave">Left matched Wi-Fi, proxy service restarted</string>
     <string name="notification_wifi_policy_direct_enter">Matched Wi-Fi, switched to Direct mode</string>
@@ -334,7 +339,12 @@
     <string name="settings_auto_connect">Connect on Launch</string>
     <string name="settings_auto_connect_summary">Start usable profile automatically on launch</string>
     <string name="settings_app_trigger">Connect by App</string>
-    <string name="settings_app_trigger_summary">Requires per-app mode “Only selected” and the Mishka accessibility service</string>
+    <string name="settings_app_trigger_summary">Connects when a listed app starts, disconnects once they all exit (needs root or accessibility)</string>
+    <string name="settings_app_trigger_summary_root">Watching processes through root — no accessibility needed</string>
+    <string name="settings_app_trigger_checking_root">Checking root access…</string>
+    <string name="settings_app_trigger_root_denied">No root access, falling back to accessibility</string>
+    <string name="settings_app_trigger_accessibility">Accessibility fallback</string>
+    <string name="settings_app_trigger_accessibility_summary">Enable Mishka’s accessibility service when root is unavailable</string>
     <string name="accessibility_service_label">Connect by App</string>
     <string name="accessibility_service_description">Starts the proxy when an app in the per-app list comes to the foreground, and stops it once those apps go idle. Needs the per-app mode set to “Only selected”. Only window switches are observed, never screen content.</string>
     <string name="settings_auto_restart">Restart on Boot</string>

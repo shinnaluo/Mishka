@@ -10,6 +10,8 @@
     <string name="channel_wifi_policy_service_desc">用於 Wi-Fi 自動切換的內部監控服務</string>
     <string name="channel_wifi_policy_event_name">Wi-Fi 自動切換事件</string>
     <string name="channel_wifi_policy_event_desc">Wi-Fi 自動切換改變代理狀態時通知</string>
+    <string name="channel_app_trigger_name">依應用程式自動連線</string>
+    <string name="channel_app_trigger_desc">監聽分應用程式名單行程狀態的內部服務，通知靜音</string>
 
     <!-- VPN Notifications -->
     <string name="notification_loading">正在啟動…</string>
@@ -17,6 +19,9 @@
     <string name="notification_running_content">VPN 已連線</string>
     <string name="notification_wifi_policy_title">Wi-Fi 自動切換</string>
     <string name="notification_wifi_policy_service_content">等待 Wi-Fi 變化</string>
+    <string name="notification_app_trigger_title">依應用程式自動連線</string>
+    <string name="notification_app_trigger_service_content">正在監聽名單應用程式的行程狀態</string>
+    <string name="notification_app_trigger_need_vpn">需要一次 VPN 授權：點開 Mishka 連線一次即可</string>
     <string name="notification_wifi_policy_stop_enter">已符合 Wi-Fi，代理服務已停止</string>
     <string name="notification_wifi_policy_stop_leave">已離開符合的 Wi-Fi，代理服務已重新啟動</string>
     <string name="notification_wifi_policy_direct_enter">已符合 Wi-Fi，已切換至 Direct 模式</string>
@@ -332,7 +337,12 @@
     <string name="settings_auto_connect">啟動時自動連線</string>
     <string name="settings_auto_connect_summary">開啟應用程式時自動啟動可用訂閱</string>
     <string name="settings_app_trigger">依應用程式自動連線</string>
-    <string name="settings_app_trigger_summary">需要在無障礙設定中開啟 Mishka，並把分應用程式模式設為「僅選取」</string>
+    <string name="settings_app_trigger_summary">名單內應用程式啟動時自動連線，全部結束後關閉（需要 root 或無障礙）</string>
+    <string name="settings_app_trigger_summary_root">已透過 root 監聽行程，無需開啟無障礙</string>
+    <string name="settings_app_trigger_checking_root">正在檢查 root 權限…</string>
+    <string name="settings_app_trigger_root_denied">未取得 root 權限，改用無障礙方式</string>
+    <string name="settings_app_trigger_accessibility">無障礙方式</string>
+    <string name="settings_app_trigger_accessibility_summary">沒有 root 時可開啟 Mishka 的無障礙服務代替</string>
     <string name="accessibility_service_label">依應用程式自動連線</string>
     <string name="accessibility_service_description">分應用程式清單內的應用程式切到前景時自動開啟代理，清單內的應用程式全部閒置後自動關閉。需要把分應用程式模式設為「僅選取」。只讀取視窗切換，不讀取畫面內容。</string>
     <string name="settings_auto_restart">開機後自動重啟</string>

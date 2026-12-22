@@ -1,0 +1,270 @@
+package top.yukonga.mishka.service
+
+import android.app.Service
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import top.yukonga.mishka.platform.PlatformStorage
+import top.yukonga.mishka.platform.ProxyServiceBridge
+import top.yukonga.mishka.platform.ProxyServiceController
+import top.yukonga.mishka.platform.ProxyState
+import top.yukonga.mishka.platform.StorageKeys
+import top.yukonga.mishka.viewmodel.AppProxyMode
+
+/**
+ * 按应用触发的 root 通路：不需要无障碍，靠常驻 root shell 直接看名单应用的进程。
+ *
+ * 为什么不再用无障碍：无障碍服务要用户去系统设置里手工开启，且窗口事件只在前台变化时给一次，
+ * 判断「应用是否还在跑」仍要靠流量近似。拿到 root 之后这些都不需要——一次 `su -c` 起一个常驻
+ * shell，每 [TICK_SECONDS] 秒扫一遍 /proc，只挑名单内 UID 且 `oom_score_adj < IN_USE_OOM_ADJ`
+ * 的进程，把结果按行回吐，本服务据此起停代理。
+ *
+ * 判定阈值取 700（PREVIOUS_APP_ADJ）而不是 900（CACHED）：按 Home 退到桌面后进程还活着，
+ * 但 adj 会被调到 700，此时按用户的理解「已经不在用了」，代理应当收掉；仍在播音乐 / 跑前台服务的
+ * 应用 adj 在 250 以内，不会被误关。
+ *
+ * 所有权：只停自己拉起来的会话。用户手动开的代理不会被这里悄悄关掉，手动关掉的也不会被重新拉起。
+ */
+class RootTriggerService : Service() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val storage by lazy { PlatformStorage(this) }
+    private val controller by lazy { ProxyServiceController(this) }
+
+    private var watcherJob: Job? = null
+    private var stopJob: Job? = null
+
+    @Volatile
+    private var shell: Process? = null
+
+    private var startedByTrigger = false
+    private var needsVpnNotified = false
+
+    private var cachedPackages: Set<String> = emptySet()
+    private var cachedUids: Map<String, Int> = emptyMap()
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        NotificationHelper.createChannels(this)
+        if (!startAsForeground()) {
+            stopSelf()
+            return
+        }
+        startWatcher()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            storage.putString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false")
+            setBootReceiverEnabled(false)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        stopJob?.cancel()
+        watcherJob?.cancel()
+        scope.cancel()
+        runCatching { shell?.destroy() }
+        startedByTrigger = false
+        super.onDestroy()
+    }
+
+    private fun startAsForeground(): Boolean = try {
+        val notification = NotificationHelper.buildAppTriggerNotification(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(
+                NotificationHelper.NOTIFICATION_ID_APP_TRIGGER,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+            )
+        } else {
+            startForeground(NotificationHelper.NOTIFICATION_ID_APP_TRIGGER, notification)
+        }
+        true
+    } catch (e: Exception) {
+        Log.e(TAG, "startForeground failed", e)
+        false
+    }
+
+    /** 单条常驻 shell：名单变了就整条重开，避免在 shell 里维护可变集合。 */
+    private fun startWatcher() {
+        watcherJob?.cancel()
+        watcherJob = scope.launch(Dispatchers.IO) {
+            val su = RootProbe.suPath()
+            if (su == null || !RootProbe.isAvailable()) {
+                Log.w(TAG, "root not available, root trigger disabled")
+                storage.putString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false")
+                setBootReceiverEnabled(false)
+                stopSelf()
+                return@launch
+            }
+            setBootReceiverEnabled(true)
+            while (isActive) {
+                if (storage.getString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false") != "true") {
+                    setBootReceiverEnabled(false)
+                    stopSelf()
+                    return@launch
+                }
+                val uids = watchedUids()
+                if (uids.isEmpty()) {
+                    handleTick(emptySet())
+                    delay(TICK_MS)
+                    continue
+                }
+                val ids = uids.values.toSet()
+                val process = runCatching {
+                    ProcessBuilder(su, "-c", watchScript(ids)).redirectErrorStream(true).start()
+                }.getOrNull()
+                if (process == null) {
+                    Log.w(TAG, "failed to start root shell")
+                    delay(RESTART_DELAY_MS)
+                    continue
+                }
+                shell = process
+                try {
+                    readTicks(process, ids)
+                } finally {
+                    runCatching { process.destroy() }
+                    shell = null
+                }
+                delay(RESTART_DELAY_MS)
+            }
+        }
+    }
+
+    /**
+     * 阻塞读 shell 的输出：每行一个「仍在使用中的 uid」，[TICK_MARKER] 表示一轮扫完。
+     * 读到流结束（shell 被杀 / 名单被改）就返回，由外层重开。
+     */
+    private fun readTicks(process: Process, ids: Set<Int>) {
+        val reader = process.inputStream.bufferedReader()
+        val alive = HashSet<Int>()
+        while (true) {
+            val line = reader.readLine() ?: return
+            if (line == TICK_MARKER) {
+                handleTick(alive.toSet())
+                alive.clear()
+                if (watchedUids().values.toSet() != ids) return
+            } else {
+                line.trim().toIntOrNull()?.let { alive += it }
+            }
+        }
+    }
+
+    private fun handleTick(aliveUids: Set<Int>) {
+        val watched = watchedUids()
+        val active = watched.isNotEmpty() && watched.values.any { it in aliveUids }
+        val state = ProxyServiceBridge.state.value.state
+
+        // Stopped/Error 只可能来自用户手动断开或内核异常：此时不再自动拉起，
+        // 等名单内应用下次启动再触发，避免「手动关了又被打开」
+        if ((state == ProxyState.Stopped || state == ProxyState.Error) && startedByTrigger) {
+            startedByTrigger = false
+        }
+
+        if (active) {
+            stopJob?.cancel()
+            stopJob = null
+            if (state == ProxyState.Running || state == ProxyState.Starting) return
+            if (!controller.hasVpnPermission()) {
+                if (!needsVpnNotified) {
+                    needsVpnNotified = true
+                    NotificationHelper.notifyAppTriggerNeedsVpn(this)
+                }
+                return
+            }
+            if (controller.start()) startedByTrigger = true
+            return
+        }
+
+        if (!startedByTrigger || state != ProxyState.Running || stopJob != null) return
+        stopJob = scope.launch {
+            delay(STOP_GRACE_MS)
+            if (ProxyServiceBridge.state.value.state == ProxyState.Running && startedByTrigger) {
+                controller.stop()
+                startedByTrigger = false
+            }
+            stopJob = null
+        }
+    }
+
+    /** 名单包名 → uid。只在名单变化时重新解析，避免每 3 秒跑一遍 PackageManager。 */
+    private fun watchedUids(): Map<String, Int> {
+        if (storage.getString(StorageKeys.APP_PROXY_MODE, AppProxyMode.AllowAll.name) != AppProxyMode.AllowSelected.name) {
+            cachedPackages = emptySet()
+            cachedUids = emptyMap()
+            return emptyMap()
+        }
+        val packages = storage.getStringSet(StorageKeys.APP_PROXY_PACKAGES, emptySet())
+        if (packages != cachedPackages) {
+            cachedPackages = packages
+            cachedUids = packages.mapNotNull { pkg ->
+                runCatching { packageManager.getApplicationInfo(pkg, 0).uid }.getOrNull()?.let { pkg to it }
+            }.toMap()
+        }
+        return cachedUids
+    }
+
+    /**
+     * 扫描脚本：只对名单内的 uid 读 oom_score_adj（省掉绝大多数 cat），
+     * 一轮结束打一个标记；`sleep` 由 shell 侧承担，App 不参与唤醒。
+     */
+    private fun watchScript(uids: Set<Int>): String {
+        val ids = uids.joinToString(" ")
+        return "while :; do " +
+            "for d in /proc/[0-9]*; do " +
+            "uid=\$(stat -c %u \$d 2>/dev/null) || continue; " +
+            "case \" $ids \" in *\" \$uid \"*) ;; *) continue;; esac; " +
+            "adj=\$(cat \$d/oom_score_adj 2>/dev/null) || continue; " +
+            "if [ \"\$adj\" -lt $IN_USE_OOM_ADJ ]; then echo \"\$uid\"; fi; " +
+            "done; echo $TICK_MARKER; sleep $TICK_SECONDS; done"
+    }
+
+    private fun setBootReceiverEnabled(enabled: Boolean) {
+        runCatching {
+            packageManager.setComponentEnabledSetting(
+                ComponentName(this, AppTriggerRootBootReceiver::class.java),
+                if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP,
+            )
+        }
+    }
+
+    companion object {
+        const val ACTION_STOP = "top.yukonga.mishka.action.STOP_APP_TRIGGER"
+
+        private const val TAG = "RootTriggerService"
+
+        /** 一轮扫描的间隔；比无障碍的窗口事件慢，但换来「进程级」精度 */
+        private const val TICK_SECONDS = 3
+        private const val TICK_MS = TICK_SECONDS * 1000L
+
+        /** shell 意外退出后重开的间隔，避免 su 反复失败时空转 */
+        private const val RESTART_DELAY_MS = 5_000L
+
+        /** 名单应用确实不在了之后，再等这么久才关代理，避免应用间跳转来回抖动 */
+        private const val STOP_GRACE_MS = 15_000L
+
+        /** adj 低于此值算「还在使用」；700 是 PREVIOUS_APP_ADJ，900 起是 cached */
+        private const val IN_USE_OOM_ADJ = 700
+        private const val TICK_MARKER = "T"
+    }
+}

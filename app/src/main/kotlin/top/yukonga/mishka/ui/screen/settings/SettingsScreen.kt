@@ -2,6 +2,7 @@ package top.yukonga.mishka.ui.screen.settings
 
 import android.content.Intent
 import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -22,12 +24,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.launch
 import top.yukonga.mishka.BuildConfig
 import top.yukonga.mishka.R
 import top.yukonga.mishka.platform.BootStartManager
 import top.yukonga.mishka.platform.PlatformStorage
 import top.yukonga.mishka.platform.ProxyServiceBridge
 import top.yukonga.mishka.platform.StorageKeys
+import top.yukonga.mishka.service.RootProbe
+import top.yukonga.mishka.service.RootTriggerService
 import top.yukonga.mishka.ui.component.AdaptiveTopAppBar
 import top.yukonga.mishka.ui.component.CardItem
 import top.yukonga.mishka.ui.component.blur.BlurredBar
@@ -85,6 +91,11 @@ fun SettingsScreen(
     var isHideTaskCardEnabled by remember {
         mutableStateOf(storage?.getString(StorageKeys.HIDE_TASK_CARD, "false") == "true")
     }
+    var isAppTriggerRootEnabled by remember {
+        mutableStateOf(storage?.getString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false") == "true")
+    }
+    var rootChecking by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val backdrop = rememberBlurBackdrop()
     val blurActive = backdrop != null
     val context = LocalContext.current
@@ -247,18 +258,65 @@ fun SettingsScreen(
                         })
                     }
                     add(CardItem("appTrigger") {
-                        // 开关由系统无障碍页持有：用户在那里启用即生效，关掉即停用，
-                        // 本应用再存一份状态只会与系统显示不一致
-                        ArrowPreference(
+                        // 有 root 时走 RootTriggerService（常驻 root shell 看进程），压根不需要无障碍；
+                        // 只有拿不到 root 才回退到无障碍方式，那时才需要用户去系统里开启
+                        SwitchPreference(
                             title = stringResource(R.string.settings_app_trigger),
-                            summary = stringResource(R.string.settings_app_trigger_summary),
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            summary = stringResource(
+                                if (rootChecking) R.string.settings_app_trigger_checking_root
+                                else if (isAppTriggerRootEnabled) R.string.settings_app_trigger_summary_root
+                                else R.string.settings_app_trigger_summary,
+                            ),
+                            checked = isAppTriggerRootEnabled,
+                            onCheckedChange = { checked ->
+                                if (rootChecking) return@SwitchPreference
+                                if (!checked) {
+                                    storage?.putString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false")
+                                    isAppTriggerRootEnabled = false
+                                    runCatching {
+                                        context.startService(
+                                            Intent(context, RootTriggerService::class.java).setAction(RootTriggerService.ACTION_STOP),
+                                        )
+                                    }
+                                } else {
+                                    rootChecking = true
+                                    scope.launch {
+                                        val granted = RootProbe.isAvailable()
+                                        rootChecking = false
+                                        if (granted) {
+                                            storage?.putString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "true")
+                                            isAppTriggerRootEnabled = true
+                                            runCatching {
+                                                ContextCompat.startForegroundService(
+                                                    context,
+                                                    Intent(context, RootTriggerService::class.java),
+                                                )
+                                            }
+                                        } else {
+                                            isAppTriggerRootEnabled = false
+                                            Toast.makeText(context, R.string.settings_app_trigger_root_denied, Toast.LENGTH_LONG).show()
+                                            runCatching {
+                                                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                            }
+                                        }
+                                    }
                                 }
                             },
                         )
                     })
+                    if (!isAppTriggerRootEnabled) {
+                        add(CardItem("appTriggerAccessibility") {
+                            ArrowPreference(
+                                title = stringResource(R.string.settings_app_trigger_accessibility),
+                                summary = stringResource(R.string.settings_app_trigger_accessibility_summary),
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                    }
+                                },
+                            )
+                        })
+                    }
                     add(CardItem("theme") {
                         ArrowPreference(
                             title = stringResource(R.string.settings_theme_title),
