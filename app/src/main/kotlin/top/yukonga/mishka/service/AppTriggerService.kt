@@ -15,7 +15,6 @@ import top.yukonga.mishka.platform.ProxyServiceBridge
 import top.yukonga.mishka.platform.ProxyServiceController
 import top.yukonga.mishka.platform.ProxyState
 import top.yukonga.mishka.platform.StorageKeys
-import top.yukonga.mishka.viewmodel.AppProxyMode
 
 /**
  * 按应用触发的代理：分应用名单（仅选中模式）里的应用切到前台时拉起代理，
@@ -65,10 +64,8 @@ class AppTriggerService : AccessibilityService() {
     private fun watchedPackages(): Set<String> {
         // root 通路在跑的时候，无障碍这条路径整体让位：两边都在起停代理会互相打架
         if (storage.getString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false") == "true") return emptySet()
-        if (storage.getString(StorageKeys.APP_PROXY_MODE, AppProxyMode.AllowAll.name) != AppProxyMode.AllowSelected.name) {
-            return emptySet()
-        }
-        return storage.getStringSet(StorageKeys.APP_PROXY_PACKAGES, emptySet())
+        // 触发名单是独立的一份配置，不再借用分应用代理的受代理名单
+        return storage.getStringSet(StorageKeys.APP_TRIGGER_PACKAGES, emptySet())
     }
 
     private fun onWatchedForeground() {

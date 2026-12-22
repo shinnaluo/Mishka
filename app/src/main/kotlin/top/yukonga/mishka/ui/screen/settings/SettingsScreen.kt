@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,6 +26,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
 import top.yukonga.mishka.BuildConfig
 import top.yukonga.mishka.R
@@ -63,6 +67,7 @@ fun SettingsScreen(
     onNavigateExternalControl: () -> Unit = {},
     onNavigateAutomation: () -> Unit = {},
     onNavigateAppProxy: () -> Unit = {},
+    onNavigateAppTrigger: () -> Unit = {},
     onNavigateWifiPolicy: () -> Unit = {},
     onNavigateThemeSettings: () -> Unit = {},
     onNavigateFileManager: () -> Unit = {},
@@ -95,6 +100,20 @@ fun SettingsScreen(
         mutableStateOf(storage?.getString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false") == "true")
     }
     var rootChecking by remember { mutableStateOf(false) }
+    // 触发名单数量：从选择页返回时刷新，让用户不用点进去就能确认选了几个
+    var triggerCount by remember {
+        mutableStateOf(storage?.getStringSet(StorageKeys.APP_TRIGGER_PACKAGES, emptySet())?.size ?: 0)
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, storage) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                triggerCount = storage?.getStringSet(StorageKeys.APP_TRIGGER_PACKAGES, emptySet())?.size ?: 0
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val scope = rememberCoroutineScope()
     val backdrop = rememberBlurBackdrop()
     val blurActive = backdrop != null
@@ -317,6 +336,23 @@ fun SettingsScreen(
                             )
                         })
                     }
+                    // 两份名单分开：触发名单决定谁开代理，受代理名单决定谁的流量走代理
+                    add(CardItem("appTriggerList") {
+                        ArrowPreference(
+                            title = stringResource(R.string.settings_app_trigger_list),
+                            summary = stringResource(R.string.settings_app_trigger_list_summary, triggerCount),
+                            onClick = onNavigateAppTrigger,
+                            holdDownState = selectedRoute is Route.AppTrigger,
+                        )
+                    })
+                    add(CardItem("appProxyList") {
+                        ArrowPreference(
+                            title = stringResource(R.string.settings_app_proxy_list),
+                            summary = stringResource(R.string.settings_app_proxy_list_summary),
+                            onClick = onNavigateAppProxy,
+                            holdDownState = selectedRoute is Route.AppProxy,
+                        )
+                    })
                     add(CardItem("theme") {
                         ArrowPreference(
                             title = stringResource(R.string.settings_theme_title),

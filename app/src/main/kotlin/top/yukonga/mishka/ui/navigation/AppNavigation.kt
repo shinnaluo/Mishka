@@ -88,6 +88,7 @@ import top.yukonga.mishka.ui.screen.provider.ProviderScreen
 import top.yukonga.mishka.ui.screen.proxy.ProxyScreen
 import top.yukonga.mishka.ui.screen.settings.AboutScreen
 import top.yukonga.mishka.ui.screen.settings.AppProxyScreen
+import top.yukonga.mishka.ui.screen.settings.AppTriggerScreen
 import top.yukonga.mishka.ui.screen.settings.AutomationScreen
 import top.yukonga.mishka.ui.screen.settings.BackupRestoreScreen
 import top.yukonga.mishka.ui.screen.settings.ExternalControlScreen
@@ -375,6 +376,13 @@ fun AppNavigation(
             is Route.AppProxy -> appProxyViewModel?.let {
                 AppProxyScreen(
                     viewModel = it,
+                    onBack = onPop,
+                )
+            }
+
+            is Route.AppTrigger -> storage?.let {
+                AppTriggerScreen(
+                    storage = it,
                     onBack = onPop,
                 )
             }
@@ -799,6 +807,7 @@ private fun MainPage(
                                         onNavigateExternalControl = { navigateSettings(Route.ExternalControl) },
                                         onNavigateAutomation = { navigateSettings(Route.Automation) },
                                         onNavigateAppProxy = { navigateSettings(Route.AppProxy) },
+                                        onNavigateAppTrigger = { navigateSettings(Route.AppTrigger) },
                                         onNavigateWifiPolicy = { navigateSettings(Route.WifiPolicy) },
                                         onNavigateThemeSettings = { navigateSettings(Route.ThemeSettings) },
                                         onNavigateFileManager = { navigateSettings(Route.FileManager) },
@@ -887,6 +896,7 @@ private fun MainPage(
                             onNavigateExternalControl = { navigateSettings(Route.ExternalControl) },
                             onNavigateAutomation = { navigateSettings(Route.Automation) },
                             onNavigateAppProxy = { navigateSettings(Route.AppProxy) },
+                            onNavigateAppTrigger = { navigateSettings(Route.AppTrigger) },
                             onNavigateWifiPolicy = { navigateSettings(Route.WifiPolicy) },
                             onNavigateThemeSettings = { navigateSettings(Route.ThemeSettings) },
                             onNavigateFileManager = { navigateSettings(Route.FileManager) },
@@ -1120,6 +1130,7 @@ private fun Route.isSettingsPaneRoute(): Boolean = when (this) {
     is Route.ExternalControl,
     is Route.Automation,
     is Route.AppProxy,
+    is Route.AppTrigger,
     is Route.WifiPolicy,
     is Route.ThemeSettings,
     is Route.FileManager,

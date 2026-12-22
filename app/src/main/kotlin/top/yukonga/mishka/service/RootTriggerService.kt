@@ -26,7 +26,6 @@ import top.yukonga.mishka.platform.ProxyServiceBridge
 import top.yukonga.mishka.platform.ProxyServiceController
 import top.yukonga.mishka.platform.ProxyState
 import top.yukonga.mishka.platform.StorageKeys
-import top.yukonga.mishka.viewmodel.AppProxyMode
 import java.util.Locale
 
 /**
@@ -81,7 +80,6 @@ class RootTriggerService : Service() {
     private var lastStartAttemptAt = 0L
 
     private var cachedPackages: Set<String> = emptySet()
-    private var cachedUids: Map<String, Int> = emptyMap()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -234,6 +232,7 @@ class RootTriggerService : Service() {
 
     private fun startWatcher() {
         watcherJob?.cancel()
+        migrateTriggerPackages()
         watcherJob = scope.launch(Dispatchers.IO) {
             // 拿不到 root 不能自己把功能关掉：升级后 su 授权可能被重置，若这时静默退出，
             // 用户只会看到「通知不见了、开关还开着」。所以在这里一直等授权，并把状态写进通知。
@@ -304,14 +303,14 @@ class RootTriggerService : Service() {
                 disableAndStop()
                 return
             }
-            val ids = watchedUids().values.toSet()
-            if (ids.isEmpty()) {
+            val packages = watchedPackages()
+            if (packages.isEmpty()) {
                 dispatchTick(emptySet())
                 delay(HEARTBEAT_MS)
                 continue
             }
             val process = runCatching {
-                ProcessBuilder(su, "-c", heartbeatScript(ids)).redirectErrorStream(true).start()
+                ProcessBuilder(su, "-c", heartbeatScript(packages)).redirectErrorStream(true).start()
             }.getOrNull()
             if (process == null) {
                 Log.w(TAG, "failed to start heartbeat shell")
@@ -320,7 +319,7 @@ class RootTriggerService : Service() {
             }
             heartbeatShell = process
             try {
-                readTicks(process, ids)
+                readTicks(process, packages)
             } catch (e: Exception) {
                 Log.w(TAG, "heartbeat interrupted: ${e.javaClass.simpleName}")
             } finally {
@@ -332,15 +331,16 @@ class RootTriggerService : Service() {
     }
 
     private fun onEventLine(line: String) {
-        val watched = watchedUids()
+        val watched = watchedPackages()
         if (watched.isEmpty()) return
 
         if (line.contains("am_proc_start")) {
-            val uid = START_EVENT.find(line)?.groupValues?.getOrNull(3)?.toIntOrNull() ?: return
-            if (uid in watched.values) {
-                Log.i(TAG, "event: watched process started, uid=$uid")
-                dispatchTick(setOf(uid))
-            }
+            // 必须用进程名判断，不能看 UID：Google 全家桶共用一个 shared uid，
+            // 按 UID 判断的话任何一个谷歌组件起来都会把名单里的应用当成启动了
+            val name = START_EVENT.find(line)?.groupValues?.getOrNull(4) ?: return
+            val pkg = matchWatched(name, watched) ?: return
+            Log.i(TAG, "event: watched process started, $name")
+            dispatchTick(setOf(pkg))
             return
         }
 
@@ -349,19 +349,25 @@ class RootTriggerService : Service() {
         if (line.contains("am_resume_activity")) {
             val component = RESUME_EVENT.find(line)?.groupValues?.getOrNull(5) ?: return
             val pkg = component.substringBefore('/')
-            val uid = watched[pkg] ?: return
+            if (pkg !in watched) return
             Log.i(TAG, "event: watched activity resumed, $pkg")
-            dispatchTick(setOf(uid))
+            dispatchTick(setOf(pkg))
             return
         }
 
         if (line.contains("am_proc_died")) {
             val name = DIED_EVENT.find(line)?.groupValues?.getOrNull(3) ?: return
-            if (watched.keys.any { name == it || name.startsWith("$it:") }) {
+            if (matchWatched(name, watched) != null) {
                 Log.i(TAG, "event: watched process died, $name")
                 scheduleDeathConfirm()
             }
         }
+    }
+
+    /** 进程名可能是 pkg 或 pkg:子进程名，统一还原成包名；不在名单里返回 null。 */
+    private fun matchWatched(processName: String, watched: Set<String>): String? = when {
+        processName in watched -> processName
+        else -> processName.substringBefore(':').takeIf { it in watched && processName.contains(':') }
     }
 
     /**
@@ -379,11 +385,11 @@ class RootTriggerService : Service() {
     }
 
     /** 一次性扫描：只跑一轮，读到流结束就返回；卡住则超时强杀。 */
-    private suspend fun scanOnce(su: String): Set<Int>? = withContext(Dispatchers.IO) {
-        val ids = watchedUids().values.toSet()
-        if (ids.isEmpty()) return@withContext emptySet<Int>()
+    private suspend fun scanOnce(su: String): Set<String>? = withContext(Dispatchers.IO) {
+        val packages = watchedPackages()
+        if (packages.isEmpty()) return@withContext emptySet<String>()
         val process = runCatching {
-            ProcessBuilder(su, "-c", "${scanBody(ids)}; echo $TICK_MARKER").redirectErrorStream(true).start()
+            ProcessBuilder(su, "-c", "${scanBody(packages)}; echo $TICK_MARKER").redirectErrorStream(true).start()
         }.getOrNull() ?: return@withContext null
         val watchdog = launch {
             delay(SCAN_TIMEOUT_MS)
@@ -391,7 +397,7 @@ class RootTriggerService : Service() {
         }
         try {
             val text = process.inputStream.bufferedReader().readText()
-            text.lineSequence().mapNotNull { it.trim().toIntOrNull() }.toSet()
+            text.lineSequence().mapNotNull { matchWatched(it.trim(), packages) }.toSet()
         } catch (e: Exception) {
             Log.w(TAG, "scanOnce failed: ${e.javaClass.simpleName}")
             null
@@ -402,36 +408,35 @@ class RootTriggerService : Service() {
     }
 
     /**
-     * 阻塞读心跳输出：每行一个「仍在使用中的 uid」，TICK_MARKER 表示一轮扫完。
+     * 阻塞读心跳输出：每行一个「仍在使用中的进程名」，TICK_MARKER 表示一轮扫完。
      * 读到流结束（shell 被杀 / 名单被改）就返回，由外层重开。
      */
-    private fun readTicks(process: Process, ids: Set<Int>) {
+    private fun readTicks(process: Process, packages: Set<String>) {
         val reader = process.inputStream.bufferedReader()
-        val alive = HashSet<Int>()
+        val alive = HashSet<String>()
         while (true) {
             val line = reader.readLine() ?: return
             if (line == TICK_MARKER) {
                 dispatchTick(alive.toSet())
                 alive.clear()
-                if (watchedUids().values.toSet() != ids) return
+                if (watchedPackages() != packages) return
             } else {
-                line.trim().toIntOrNull()?.let { alive += it }
+                matchWatched(line.trim(), packages)?.let { alive += it }
             }
         }
     }
 
     // === 决策 ===
 
-    private fun dispatchTick(aliveUids: Set<Int>) {
+    private fun dispatchTick(alive: Set<String>) {
         // 一拍出错绝不能把整条监听链带走：异常逸出会让自动起停彻底失效。
-        runCatching { decide(aliveUids) }
+        runCatching { decide(alive) }
             .onFailure { Log.w(TAG, "tick failed: ${it.javaClass.simpleName}", it) }
     }
 
     @Synchronized
-    private fun decide(aliveUids: Set<Int>) {
-        val watched = watchedUids()
-        val active = watched.isNotEmpty() && watched.values.any { it in aliveUids }
+    private fun decide(alive: Set<String>) {
+        val active = alive.any { it in watchedPackages() }
         val state = ProxyServiceBridge.state.value.state
 
         // Stopped/Error 只可能来自用户手动断开或内核异常：此时不再自动拉起，
@@ -483,47 +488,48 @@ class RootTriggerService : Service() {
         }
     }
 
-    /** 名单包名映射到 uid。只在名单变化时重新解析，避免每次事件都跑一遍 PackageManager。 */
-    @Synchronized
-    private fun watchedUids(): Map<String, Int> {
-        if (storage.getString(StorageKeys.APP_PROXY_MODE, AppProxyMode.AllowAll.name) != AppProxyMode.AllowSelected.name) {
-            cachedPackages = emptySet()
-            cachedUids = emptyMap()
-            return emptyMap()
-        }
-        val packages = storage.getStringSet(StorageKeys.APP_PROXY_PACKAGES, emptySet())
-        if (packages != cachedPackages) {
-            cachedPackages = packages
-            cachedUids = packages.mapNotNull { pkg ->
-                runCatching { packageManager.getApplicationInfo(pkg, 0).uid }.getOrNull()?.let { pkg to it }
-            }.toMap()
-        }
-        return cachedUids
+    /** 一次性迁移：老版本只有受代理名单，升级后拿它当初始触发名单，之后互不影响。 */
+    private fun migrateTriggerPackages() {
+        if (storage.getString(StorageKeys.APP_TRIGGER_MIGRATED, "false") == "true") return
+        storage.putString(StorageKeys.APP_TRIGGER_MIGRATED, "true")
+        val current = storage.getStringSet(StorageKeys.APP_TRIGGER_PACKAGES, emptySet())
+        if (current.isNotEmpty()) return
+        val proxy = storage.getStringSet(StorageKeys.APP_PROXY_PACKAGES, emptySet())
+        if (proxy.isNotEmpty()) storage.putStringSet(StorageKeys.APP_TRIGGER_PACKAGES, proxy)
     }
 
     /**
-     * 扫描体：整轮不产生子进程，全靠 shell 内建命令。对每个进程只读 oom_score_adj
-     * （glob 展开不开进程），只有 adj 达标的少数进程才去读 status 取 uid。
+     * 触发名单。和「分应用代理」的受代理名单是两份独立配置：
+     * 这里只管「谁来开代理」，不再受分应用代理模式影响。
      */
-    private fun scanBody(ids: Set<Int>): String {
-        val list = ids.joinToString(" ")
+    @Synchronized
+    private fun watchedPackages(): Set<String> {
+        val packages = storage.getStringSet(StorageKeys.APP_TRIGGER_PACKAGES, emptySet())
+        if (packages != cachedPackages) cachedPackages = packages
+        return cachedPackages
+    }
+
+    /**
+     * 扫描体：整轮不产生子进程，全靠 shell 内建命令。先按 oom_score_adj 粗筛
+     * （glob 展开不开进程），只对少数在用进程读 cmdline 比对进程名。
+     * 用进程名而不是 UID，避免共享 UID 的应用互相误触发。
+     */
+    private fun scanBody(packages: Set<String>): String {
+        val pats = packages.joinToString("|") { "$it|$it:*" }
         return "for f in /proc/[0-9]*/oom_score_adj; do " +
             "read -r a < \"\$f\" 2>/dev/null || continue; " +
             "[ -n \"\$a\" ] || continue; " +
             "[ \"\$a\" -lt $IN_USE_OOM_ADJ ] 2>/dev/null || continue; " +
             "p=\${f#/proc/}; p=\${p%%/*}; " +
-            "u=; " +
-            "while read -r k v1 v2 v3 v4; do " +
-            "if [ \"\$k\" = \"Uid:\" ]; then u=\$v1; break; fi; " +
-            "done < /proc/\$p/status; " +
-            "[ -n \"\$u\" ] || continue; " +
-            "case \" $list \" in *\" \$u \"*) echo \"\$u\";; esac; " +
+            "read -r c < /proc/\$p/cmdline 2>/dev/null; " +
+            "[ -n \"\$c\" ] || continue; " +
+            "case \"\$c\" in $pats) echo \"\$c\";; esac; " +
             "done"
     }
 
     /** 心跳脚本：先扫一轮再睡，保证启动后立刻有一次基线。 */
-    private fun heartbeatScript(ids: Set<Int>): String =
-        "while :; do ${scanBody(ids)}; echo $TICK_MARKER; sleep $HEARTBEAT_SECONDS; done"
+    private fun heartbeatScript(packages: Set<String>): String =
+        "while :; do ${scanBody(packages)}; echo $TICK_MARKER; sleep $HEARTBEAT_SECONDS; done"
 
     private fun setBootReceiverEnabled(enabled: Boolean) {
         runCatching {

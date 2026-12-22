@@ -1,0 +1,207 @@
+package top.yukonga.mishka.ui.screen.settings
+
+import android.content.pm.ApplicationInfo
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import top.yukonga.mishka.R
+import top.yukonga.mishka.platform.PlatformStorage
+import top.yukonga.mishka.platform.StorageKeys
+import top.yukonga.mishka.ui.component.AdaptiveTopAppBar
+import top.yukonga.mishka.ui.component.BackNavigationIcon
+import top.yukonga.mishka.ui.component.CardItem
+import top.yukonga.mishka.ui.component.blur.BlurredBar
+import top.yukonga.mishka.ui.component.blur.PageBackdropBox
+import top.yukonga.mishka.ui.component.blur.rememberBlurBackdrop
+import top.yukonga.mishka.ui.component.groupedCardItems
+import top.yukonga.mishka.ui.component.overScrollVertical
+import top.yukonga.mishka.ui.platform.AppIcon
+import top.yukonga.mishka.ui.util.horizontalCutoutPadding
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Checkbox
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+
+/**
+ * 触发名单选择页：这里选出来的应用决定「谁启动时自动开代理」，
+ * 和分应用代理页的受代理名单互不影响。两项都选同一个应用是常态，但不必相同。
+ */
+@Composable
+fun AppTriggerScreen(
+    storage: PlatformStorage,
+    onBack: () -> Unit = {},
+) {
+    val context = LocalContext.current
+    val scrollBehavior = MiuixScrollBehavior()
+    val backdrop = rememberBlurBackdrop()
+
+    var apps by remember { mutableStateOf<List<TriggerApp>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
+    var showSystemApps by remember { mutableStateOf(false) }
+    var selected by remember {
+        mutableStateOf(storage.getStringSet(StorageKeys.APP_TRIGGER_PACKAGES, emptySet()))
+    }
+
+    LaunchedEffect(Unit) {
+        apps = withContext(Dispatchers.IO) {
+            val pm = context.packageManager
+            val self = context.packageName
+            pm.getInstalledApplications(0)
+                .asSequence()
+                .filter { it.packageName != self }
+                .map {
+                    TriggerApp(
+                        packageName = it.packageName,
+                        appName = runCatching { pm.getApplicationLabel(it).toString() }
+                            .getOrDefault(it.packageName),
+                        isSystemApp = it.flags and ApplicationInfo.FLAG_SYSTEM != 0,
+                    )
+                }
+                .sortedBy { it.appName.lowercase() }
+                .toList()
+        }
+        isLoading = false
+    }
+
+    fun toggle(packageName: String) {
+        val next = if (packageName in selected) selected - packageName else selected + packageName
+        selected = next
+        storage.putStringSet(StorageKeys.APP_TRIGGER_PACKAGES, next)
+    }
+
+    // 已选的排前面，方便回看；其余按名称
+    val visible = remember(apps, showSystemApps, selected) {
+        apps.filter { showSystemApps || !it.isSystemApp }
+            .sortedWith(
+                compareByDescending<TriggerApp> { it.packageName in selected }
+                    .thenBy { it.appName.lowercase() },
+            )
+    }
+
+    PageBackdropBox(modifier = Modifier.background(MiuixTheme.colorScheme.surface)) {
+        Scaffold(
+            topBar = {
+                BlurredBar(backdrop = backdrop, blurActive = backdrop != null) {
+                    AdaptiveTopAppBar(
+                        title = stringResource(R.string.app_trigger_list_title),
+                        scrollBehavior = scrollBehavior,
+                        navigationIcon = { BackNavigationIcon(onClick = onBack) },
+                    )
+                }
+            },
+        ) { innerPadding ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
+                    .horizontalCutoutPadding()
+                    .scrollEndHaptic()
+                    .overScrollVertical(scrollBehavior)
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                contentPadding = PaddingValues(top = innerPadding.calculateTopPadding()),
+            ) {
+                item(key = "hint") {
+                    Text(
+                        text = stringResource(R.string.app_trigger_list_hint),
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
+                }
+                groupedCardItems(
+                    keyPrefix = "app_trigger_options",
+                    outerTopPadding = 2.dp,
+                    outerBottomPadding = 6.dp,
+                    items = listOf(
+                        CardItem("show_system") {
+                            SwitchPreference(
+                                title = stringResource(R.string.app_trigger_list_show_system),
+                                summary = stringResource(R.string.app_trigger_list_show_system_summary),
+                                checked = showSystemApps,
+                                onCheckedChange = { showSystemApps = it },
+                            )
+                        },
+                    ),
+                )
+                if (isLoading) {
+                    item(key = "loading") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(240.dp),
+                            contentAlignment = Alignment.Center,
+                        ) { InfiniteProgressIndicator() }
+                    }
+                } else {
+                    item(key = "count") {
+                        SmallTitle(text = stringResource(R.string.app_trigger_list_selected, selected.size))
+                    }
+                    items(items = visible, key = { it.packageName }, contentType = { "app" }) { app ->
+                        Card(
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp)
+                                .padding(bottom = 12.dp),
+                        ) {
+                            BasicComponent(
+                                title = app.appName,
+                                summary = app.packageName,
+                                startAction = {
+                                    AppIcon(
+                                        packageName = app.packageName,
+                                        modifier = Modifier.padding(end = 6.dp),
+                                        size = 40.dp,
+                                    )
+                                },
+                                endActions = {
+                                    Checkbox(
+                                        state = if (app.packageName in selected) ToggleableState.On else ToggleableState.Off,
+                                        onClick = { toggle(app.packageName) },
+                                    )
+                                },
+                                onClick = { toggle(app.packageName) },
+                            )
+                        }
+                    }
+                }
+                item { Spacer(Modifier.height(24.dp)) }
+            }
+        }
+    }
+}
+
+private data class TriggerApp(
+    val packageName: String,
+    val appName: String,
+    val isSystemApp: Boolean,
+)

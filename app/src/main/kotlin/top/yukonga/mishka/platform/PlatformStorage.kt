@@ -54,6 +54,14 @@ object StorageKeys {
     // 无障碍服务退居备用（无 root 时才需要用户去系统里开启）
     const val APP_TRIGGER_ROOT_ENABLED = "app_trigger_root_enabled"
 
+    // 触发自动连接的名单，与「分应用代理」的受代理名单分开：
+    // 一个决定「谁来开代理」，一个决定「代理谁的流量」，两者可以完全不同
+    const val APP_TRIGGER_PACKAGES = "app_trigger_packages"
+
+    // 老版本把触发名单和受代理名单合成一份，升级后首次启动时按受代理名单补一次，
+    // 之后两份各自独立，用户改了哪份就是哪份
+    const val APP_TRIGGER_MIGRATED = "app_trigger_migrated"
+
     // 代理页设置
     const val PROXY_NODE_SORT_OPTION = "proxy_node_sort_option"
     const val PROXY_GROUP_SHOW_ICONS = "proxy_group_show_icons"
