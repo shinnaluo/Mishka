@@ -331,6 +331,10 @@
     <string name="settings_restart_after_update_summary">更新目前訂閱後重新啟動代理使新設定生效</string>
     <string name="settings_auto_connect">啟動時自動連線</string>
     <string name="settings_auto_connect_summary">開啟應用程式時自動啟動可用訂閱</string>
+    <string name="settings_app_trigger">依應用程式自動連線</string>
+    <string name="settings_app_trigger_summary">需要在無障礙設定中開啟 Mishka，並把分應用程式模式設為「僅選取」</string>
+    <string name="accessibility_service_label">依應用程式自動連線</string>
+    <string name="accessibility_service_description">分應用程式清單內的應用程式切到前景時自動開啟代理，清單內的應用程式全部閒置後自動關閉。需要把分應用程式模式設為「僅選取」。只讀取視窗切換，不讀取畫面內容。</string>
     <string name="settings_auto_restart">開機後自動重啟</string>
     <string name="settings_auto_restart_summary">開機或應用程式更新後還原上次執行的代理</string>
     <string name="settings_theme_title">外觀與主題</string>

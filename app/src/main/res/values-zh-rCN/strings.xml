@@ -331,6 +331,10 @@
     <string name="settings_restart_after_update_summary">更新当前订阅后重启代理使新配置生效</string>
     <string name="settings_auto_connect">启动时自动连接</string>
     <string name="settings_auto_connect_summary">打开应用时自动启动可用订阅</string>
+    <string name="settings_app_trigger">按应用自动连接</string>
+    <string name="settings_app_trigger_summary">需要在无障碍里开启 Mishka，并把分应用模式设为「仅选中」</string>
+    <string name="accessibility_service_label">按应用自动连接</string>
+    <string name="accessibility_service_description">分应用名单里的应用切到前台时自动开启代理，名单内的应用全部空闲后自动关闭。需要把分应用模式设为「仅选中」。只读取窗口切换，不读取屏幕内容。</string>
     <string name="settings_auto_restart">开机后自动重启</string>
     <string name="settings_auto_restart_summary">开机或应用升级后恢复上次运行的代理</string>
     <string name="settings_theme_title">外观与主题</string>

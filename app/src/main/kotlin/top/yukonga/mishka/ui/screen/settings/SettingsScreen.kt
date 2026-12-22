@@ -1,5 +1,7 @@
 package top.yukonga.mishka.ui.screen.settings
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -84,6 +87,7 @@ fun SettingsScreen(
     }
     val backdrop = rememberBlurBackdrop()
     val blurActive = backdrop != null
+    val context = LocalContext.current
 
     Scaffold(
         modifier = modifier,
@@ -271,6 +275,19 @@ fun SettingsScreen(
                             )
                         })
                     }
+                    add(CardItem("appTrigger") {
+                        // 开关由系统无障碍页持有：用户在那里启用即生效，关掉即停用，
+                        // 本应用再存一份状态只会与系统显示不一致
+                        ArrowPreference(
+                            title = stringResource(R.string.settings_app_trigger),
+                            summary = stringResource(R.string.settings_app_trigger_summary),
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                }
+                            },
+                        )
+                    })
                     add(CardItem("theme") {
                         ArrowPreference(
                             title = stringResource(R.string.settings_theme_title),
