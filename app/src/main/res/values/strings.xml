@@ -14,6 +14,8 @@
     <string name="channel_wifi_policy_event_desc">Notifications when Wi-Fi auto switch changes proxy state</string>
     <string name="channel_app_trigger_name">Connect by App</string>
     <string name="channel_app_trigger_desc">Internal service that watches the listed apps; notifications are silent</string>
+    <string name="channel_app_trigger_status_name">Connect by App service</string>
+    <string name="channel_app_trigger_status_desc">Ongoing status notification for Connect by App (silent, no heads-up)</string>
 
     <!-- VPN Notifications -->
     <string name="notification_loading">Starting…</string>
@@ -23,6 +25,7 @@
     <string name="notification_wifi_policy_service_content">Waiting for Wi-Fi changes</string>
     <string name="notification_app_trigger_title">Connect by App</string>
     <string name="notification_app_trigger_service_content">Watching the process state of the listed apps</string>
+    <string name="notification_app_trigger_waiting_root">Waiting for root: allow Mishka in Magisk / KernelSU</string>
     <string name="notification_app_trigger_need_vpn">VPN permission needed: open Mishka and connect once</string>
     <string name="notification_wifi_policy_stop_enter">Matched Wi-Fi, proxy service stopped</string>
     <string name="notification_wifi_policy_stop_leave">Left matched Wi-Fi, proxy service restarted</string>

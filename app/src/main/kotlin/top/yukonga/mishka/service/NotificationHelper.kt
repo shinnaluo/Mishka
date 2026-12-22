@@ -51,6 +51,13 @@ object NotificationHelper {
     const val NOTIFICATION_ID_APP_TRIGGER = 5
     private const val NOTIFICATION_ID_APP_TRIGGER_EVENT = 6
 
+    /**
+     * 服务状态通知单开一条「低」重要性渠道。原来复用 IMPORTANCE_MIN 的渠道，
+     * 小米等 ROM 会把「最低」渠道默认折叠/隐藏，通知就凭空消失了；
+     * 渠道建好之后重要性改不了，只能换新 id。
+     */
+    private const val CHANNEL_APP_TRIGGER_STATUS = "mishka_app_trigger_status"
+
     /** per 订阅的更新进度通知 id。落在 [PROFILE_PROGRESS_ID_BASE] 之上的独立区间。 */
     fun profileProgressId(uuid: String): Int =
         PROFILE_PROGRESS_ID_BASE + (uuid.hashCode() and 0xFFFF)
@@ -107,6 +114,15 @@ object NotificationHelper {
                 ).apply {
                     description = context.getString(R.string.channel_app_trigger_desc)
                     setShowBadge(false)
+                },
+                NotificationChannel(
+                    CHANNEL_APP_TRIGGER_STATUS,
+                    context.getString(R.string.channel_app_trigger_status_name),
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply {
+                    description = context.getString(R.string.channel_app_trigger_status_desc)
+                    setShowBadge(false)
+                    setSound(null, null)
                 },
             )
         )
@@ -255,7 +271,7 @@ object NotificationHelper {
 
     // === 按应用自动连接（root 通路）===
 
-    fun buildAppTriggerNotification(context: Context): Notification {
+    fun buildAppTriggerNotification(context: Context, waitingRoot: Boolean = false): Notification {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
@@ -264,9 +280,14 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        return Notification.Builder(context, CHANNEL_APP_TRIGGER)
+        return Notification.Builder(context, CHANNEL_APP_TRIGGER_STATUS)
             .setContentTitle(context.getString(R.string.notification_app_trigger_title))
-            .setContentText(context.getString(R.string.notification_app_trigger_service_content))
+            .setContentText(
+                context.getString(
+                    if (waitingRoot) R.string.notification_app_trigger_waiting_root
+                    else R.string.notification_app_trigger_service_content,
+                ),
+            )
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentIntent(pendingIntent)
             .setOngoing(true)

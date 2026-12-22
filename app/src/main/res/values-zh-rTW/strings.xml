@@ -12,6 +12,8 @@
     <string name="channel_wifi_policy_event_desc">Wi-Fi 自動切換改變代理狀態時通知</string>
     <string name="channel_app_trigger_name">依應用程式自動連線</string>
     <string name="channel_app_trigger_desc">監聽分應用程式名單行程狀態的內部服務，通知靜音</string>
+    <string name="channel_app_trigger_status_name">依應用程式自動連線服務</string>
+    <string name="channel_app_trigger_status_desc">常駐通知，顯示依應用程式自動連線的執行狀態（靜音、無橫幅）</string>
 
     <!-- VPN Notifications -->
     <string name="notification_loading">正在啟動…</string>
@@ -21,6 +23,7 @@
     <string name="notification_wifi_policy_service_content">等待 Wi-Fi 變化</string>
     <string name="notification_app_trigger_title">依應用程式自動連線</string>
     <string name="notification_app_trigger_service_content">正在監聽名單應用程式的行程狀態</string>
+    <string name="notification_app_trigger_waiting_root">等待 root 授權：請在 Magisk / KernelSU 裡允許 Mishka</string>
     <string name="notification_app_trigger_need_vpn">需要一次 VPN 授權：點開 Mishka 連線一次即可</string>
     <string name="notification_wifi_policy_stop_enter">已符合 Wi-Fi，代理服務已停止</string>
     <string name="notification_wifi_policy_stop_leave">已離開符合的 Wi-Fi，代理服務已重新啟動</string>

@@ -103,19 +103,43 @@ class RootTriggerService : Service() {
         false
     }
 
+    /** 前台通知兼作状态指示灯：root 没授权时明确写出来，而不是让通知直接消失。 */
+    private fun notifyRootWaiting(waiting: Boolean = true) {
+        runCatching {
+            getSystemService(android.app.NotificationManager::class.java).notify(
+                NotificationHelper.NOTIFICATION_ID_APP_TRIGGER,
+                NotificationHelper.buildAppTriggerNotification(this, waitingRoot = waiting),
+            )
+        }
+    }
+
     /** 单条常驻 shell：名单变了就整条重开，避免在 shell 里维护可变集合。 */
     private fun startWatcher() {
         watcherJob?.cancel()
         watcherJob = scope.launch(Dispatchers.IO) {
+            // 拿不到 root 不能自己把功能关掉：升级后 su 授权可能被重置，若这时静默退出，
+            // 用户只会看到「通知不见了、开关还开着」。所以在这里一直等授权，并把状态写进通知。
+            var attempts = 0
+            while (isActive && !RootProbe.isAvailable()) {
+                attempts++
+                Log.w(TAG, "waiting for root grant, attempt=$attempts")
+                if (attempts == 1 || attempts % 4 == 0) notifyRootWaiting()
+                if (storage.getString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false") != "true") {
+                    stopSelf()
+                    return@launch
+                }
+                delay(PROBE_RETRY_MS)
+            }
             val su = RootProbe.suPath()
-            if (su == null || !RootProbe.isAvailable()) {
-                Log.w(TAG, "root not available, root trigger disabled")
-                storage.putString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false")
-                setBootReceiverEnabled(false)
+            if (!isActive) return@launch
+            if (su == null) {
+                Log.w(TAG, "su binary not found")
+                notifyRootWaiting()
                 stopSelf()
                 return@launch
             }
             setBootReceiverEnabled(true)
+            notifyRootWaiting(waiting = false)
             while (isActive) {
                 if (storage.getString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false") != "true") {
                     setBootReceiverEnabled(false)
@@ -269,6 +293,9 @@ class RootTriggerService : Service() {
 
         /** shell 意外退出后重开的间隔，避免 su 反复失败时空转 */
         private const val RESTART_DELAY_MS = 5_000L
+
+        /** 等 root 授权的重试间隔；首次授权会弹 Magisk/KernelSU 对话框，用户点掉即可继续 */
+        private const val PROBE_RETRY_MS = 15_000L
 
         /** 名单应用确实不在了之后，再等这么久才关代理：只要盖住「应用之间互相跳转」的空档即可 */
         private const val STOP_GRACE_MS = 2_000L
