@@ -282,7 +282,6 @@ object NotificationHelper {
     fun buildAppTriggerNotification(
         context: Context,
         waitingRoot: Boolean = false,
-        detail: String? = null,
     ): Notification {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -296,7 +295,8 @@ object NotificationHelper {
             if (waitingRoot) R.string.notification_app_trigger_waiting_root
             else R.string.notification_app_trigger_service_content,
         )
-        val text = if (detail.isNullOrEmpty()) base else "$base · $detail"
+        // 只写状态本身：上次启动耗时那串字对日常使用没有意义，留在设置页的诊断行里
+        val text = base
 
         return Notification.Builder(context, CHANNEL_APP_TRIGGER_STATUS)
             .setContentTitle(context.getString(R.string.notification_app_trigger_title))

@@ -312,7 +312,7 @@ class RootTriggerService : Service() {
         runCatching {
             getSystemService(NotificationManager::class.java).notify(
                 NotificationHelper.NOTIFICATION_ID_APP_TRIGGER,
-                NotificationHelper.buildAppTriggerNotification(this, detail = lastDetail),
+                NotificationHelper.buildAppTriggerNotification(this),
             )
         }
     }
@@ -382,13 +382,13 @@ class RootTriggerService : Service() {
         runCatching {
             getSystemService(NotificationManager::class.java).notify(
                 NotificationHelper.NOTIFICATION_ID_APP_TRIGGER,
-                NotificationHelper.buildAppTriggerNotification(this, detail = lastDetail),
+                NotificationHelper.buildAppTriggerNotification(this),
             )
         }
     }
 
     private fun startAsForeground(): Boolean = try {
-        val notification = NotificationHelper.buildAppTriggerNotification(this, detail = lastDetail)
+        val notification = NotificationHelper.buildAppTriggerNotification(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
                 NotificationHelper.NOTIFICATION_ID_APP_TRIGGER,
@@ -411,7 +411,7 @@ class RootTriggerService : Service() {
         runCatching {
             getSystemService(NotificationManager::class.java).notify(
                 NotificationHelper.NOTIFICATION_ID_APP_TRIGGER,
-                NotificationHelper.buildAppTriggerNotification(this, waitingRoot = waiting, detail = lastDetail),
+                NotificationHelper.buildAppTriggerNotification(this, waitingRoot = waiting),
             )
         }
     }
