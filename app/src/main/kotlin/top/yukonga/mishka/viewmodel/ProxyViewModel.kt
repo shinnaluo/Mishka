@@ -23,9 +23,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -33,6 +35,8 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import top.yukonga.mishka.data.database.SelectionDao
 import top.yukonga.mishka.data.database.SelectionEntity
+import top.yukonga.mishka.data.speedtest.DelayCacheStore
+import top.yukonga.mishka.data.speedtest.DelaySnapshot
 import top.yukonga.mishka.data.speedtest.ProxyEndpointIndex
 import top.yukonga.mishka.data.speedtest.TcpDelayProbe
 import top.yukonga.mishka.domain.model.DelayResult
@@ -86,6 +90,8 @@ class ProxyViewModel(
     private val getActiveUuid: () -> String? = { null },
     private val storage: PlatformStorage? = null,
     private val fileManager: ProfileFileManager? = null,
+    // 物理网络切换信号；换网后旧延迟没有参考价值，直接失效
+    private val networkChanges: () -> Flow<Unit> = { emptyFlow() },
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ProxyUiState())
@@ -125,6 +131,34 @@ class ProxyViewModel(
 
     private data class ProviderProbe(val name: String, val testUrl: String, val expectedStatus: String)
     private var providerProbes: Map<String, ProviderProbe> = emptyMap()
+
+    // 上一次测速结果：重启后先兜住空白的延迟列，换网络或换订阅立即作废
+    private var cachedDelays: Map<String, Int> = emptyMap()
+    private var cachedTcpDelays: Map<String, Int> = emptyMap()
+
+    init {
+        val uuid = getActiveUuid()
+        val snapshot = DelayCacheStore.read(storage)
+        if (uuid != null && snapshot.uuid == uuid) {
+            cachedDelays = snapshot.delays
+            cachedTcpDelays = snapshot.tcpDelays
+            _uiState.value = _uiState.value.copy(tcpDelays = snapshot.tcpDelays.toPersistentMap())
+        }
+        viewModelScope.launch {
+            networkChanges().collect { onNetworkChanged() }
+        }
+    }
+
+    /** 换网后上一轮的数值不再可信：缓存的、页面上的都清掉，下一次测的才是真的。 */
+    private fun onNetworkChanged() {
+        cachedDelays = emptyMap()
+        cachedTcpDelays = emptyMap()
+        DelayCacheStore.clear(storage)
+        _uiState.value = _uiState.value.copy(
+            groups = _uiState.value.groups.map { it.copy(delays = persistentMapOf()) }.toPersistentList(),
+            tcpDelays = persistentMapOf(),
+        )
+    }
 
     fun updateSortOption(option: Int) {
         _sortOption.value = option
@@ -252,7 +286,9 @@ class ProxyViewModel(
                     val nodeTypes = mutableMapOf<String, String>()
                     node.all.forEach { proxyName ->
                         val proxy = allProxies[proxyName]
+                        // 内核历史里没有时用上次本地测速值兜底，重启后不至于整列空白
                         val resolved = resolveDelay(proxyName, node.testUrl, allProxies)
+                            ?: cachedDelays[proxyName]
                         if (resolved != null) delays[proxyName] = resolved
                         if (proxy != null && proxy.type.isNotEmpty()) {
                             nodeTypes[proxyName] = proxy.type
@@ -274,6 +310,7 @@ class ProxyViewModel(
                 .toPersistentList()
             if (repository === repo && requestId == proxyRefreshId) {
                 _uiState.value = _uiState.value.copy(groups = groups, mode = mode)
+                persistDelays(groups)
             }
         }.onFailure {
             if (it is CancellationException) throw it
@@ -484,6 +521,7 @@ class ProxyViewModel(
                 _uiState.value = _uiState.value.copy(
                     tcpDelays = (_uiState.value.tcpDelays + results).toPersistentMap(),
                 )
+                persistDelays(_uiState.value.groups)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -572,6 +610,106 @@ class ProxyViewModel(
         val providerUrl = provider?.testUrl.orEmpty()
         if (providerUrl.isNotEmpty()) return providerUrl
         return group.testUrl.ifEmpty { DEFAULT_TEST_URL }
+    }
+
+    /**
+     * 只存成功值：失败/超时会随网络恢复而变化，缓存它们只会误导。
+     */
+    private fun persistDelays(groups: List<ProxyGroupUi>) {
+        val uuid = getActiveUuid() ?: return
+        val merged = LinkedHashMap<String, Int>()
+        val mergedTcp = LinkedHashMap<String, Int>(cachedTcpDelays)
+        groups.forEach { group ->
+            group.delays.forEach { (name, delay) -> if (delay > 0) merged[name] = delay }
+        }
+        _uiState.value.tcpDelays.forEach { (name, delay) -> if (delay > 0) mergedTcp[name] = delay }
+        cachedDelays = merged
+        cachedTcpDelays = mergedTcp
+        DelayCacheStore.write(
+            storage,
+            DelaySnapshot(
+                uuid = uuid,
+                savedAt = System.currentTimeMillis(),
+                delays = merged,
+                tcpDelays = mergedTcp,
+            ),
+        )
+    }
+
+    /** 测速并选最优：测完把组切到延迟最低的节点，省掉逐个数数字挑节点的步骤。 */
+    fun testGroupAndSelectBest(group: String) {
+        val repo = repository ?: return
+        val scope = delayScope ?: return
+        val target = groupOf(group) ?: return
+        if (!target.isSelectable || target.all.isEmpty()) return
+        if (group in _uiState.value.testingGroups) return
+        _uiState.value = _uiState.value.copy(
+            testingGroups = (_uiState.value.testingGroups + group).toPersistentSet(),
+        )
+
+        val customUrl = speedTestUrl()
+        val timeout = speedTestTimeoutMs()
+        var job: Job? = null
+        job = scope.launch {
+            try {
+                if (customUrl.isNotEmpty()) {
+                    testGroupByNodes(repo, target, customUrl, timeout)
+                } else {
+                    repo.healthCheckGroup(group).getOrThrow()
+                    refreshAfterTest(repo)
+                }
+                if (repository !== repo) return@launch
+                val best = groupOf(group)?.let { current ->
+                    current.delays
+                        .filterKeys { it in current.all }
+                        .filterValues { it > 0 }
+                        .minByOrNull { it.value }
+                        ?.key
+                }
+                if (best != null) applySelection(repo, group, best)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Test and select best failed", e)
+            } finally {
+                if (groupTestJobs[group] === job) {
+                    groupTestJobs.remove(group)
+                    if (repository === repo) {
+                        _uiState.value = _uiState.value.copy(
+                            testingGroups = (_uiState.value.testingGroups - group).toPersistentSet(),
+                        )
+                    }
+                }
+            }
+        }
+        groupTestJobs[group] = job
+    }
+
+    /** 全量刷新并等它落盘，最多 3 秒，供「测完选最优」读到最新的逐节点延迟。 */
+    private suspend fun refreshAfterTest(repo: MihomoRepository) {
+        loadProxies()
+        repeat(30) {
+            if (loadJob?.isActive != true) return
+            delay(100)
+        }
+    }
+
+    private suspend fun applySelection(repo: MihomoRepository, group: String, proxy: String) {
+        repo.selectProxy(group, proxy).onSuccess {
+            if (repository !== repo) return@onSuccess
+            _uiState.value = _uiState.value.copy(
+                groups = _uiState.value.groups
+                    .map {
+                        when {
+                            it.name != group -> it
+                            it.isSelector -> it.copy(now = proxy)
+                            else -> it.copy(now = proxy, fixed = proxy)
+                        }
+                    }
+                    .toPersistentList()
+            )
+            saveSelection(group, proxy)
+        }
     }
 
     /**

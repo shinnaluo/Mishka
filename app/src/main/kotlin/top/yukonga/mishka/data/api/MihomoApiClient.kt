@@ -155,6 +155,8 @@ class MihomoApiClient(
         return when (response.status) {
             HttpStatusCode.GatewayTimeout -> DelayResult(DelayResult.TIMEOUT)
             HttpStatusCode.ServiceUnavailable -> DelayResult(DelayResult.FAILED)
+            // 400/404 是内核明确拒绝：该节点类型不支持 url 测速，或节点已从配置里消失
+            HttpStatusCode.BadRequest, HttpStatusCode.NotFound -> DelayResult(DelayResult.UNSUPPORTED)
             else -> {
                 ensureSuccess(response, "proxy delay")
                 response.body()

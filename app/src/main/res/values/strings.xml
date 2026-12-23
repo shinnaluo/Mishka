@@ -192,7 +192,10 @@
     <string name="proxy_mode_global_hint">Global mode is active: only the GLOBAL group routes traffic. Selections in other groups take effect after switching back to rule mode.</string>
     <string name="proxy_single_column">Single Column</string>
     <string name="proxy_show_group_icons">Show Icons</string>
-    <string name="proxy_timeout">Timeout</string>
+    <string name="proxy_timeout">Timeout</string>
+    <string name="proxy_delay_unsupported">Not supported</string>
+    <string name="proxy_delay_refused">Refused</string>
+    <string name="proxy_test_and_select_best">Test and pick fastest</string>
     <string name="proxy_delay_failed">Test failed</string>
     <string name="proxy_sort_title">Sort</string>
     <string name="proxy_sort_default">Default</string>

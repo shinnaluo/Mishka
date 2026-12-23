@@ -3,6 +3,7 @@ package top.yukonga.mishka.di
 import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
 import top.yukonga.mishka.domain.repository.SubscriptionRepository
+import top.yukonga.mishka.platform.NetworkChangeSignal
 import top.yukonga.mishka.viewmodel.AppProxyViewModel
 import top.yukonga.mishka.viewmodel.AutomationViewModel
 import top.yukonga.mishka.viewmodel.BackupViewModel
@@ -41,6 +42,7 @@ val viewModelModule = module {
             getActiveUuid = { get<SubscriptionRepository>().getActive()?.id },
             storage = get(),
             fileManager = get(),
+            networkChanges = { get<NetworkChangeSignal>().changes },
         )
     }
     single { AppProxyViewModel(get(), get(), get()) }

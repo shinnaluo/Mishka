@@ -183,6 +183,7 @@ fun ProxyScreen(
         onTestGroupDelay = { groupName -> viewModel?.testGroupDelay(groupName) },
         onCancelGroupDelay = { groupName -> viewModel?.cancelGroupDelayTest(groupName) },
         onTestGroupTcp = { groupName -> viewModel?.testGroupTcpDelay(groupName) },
+        onTestAndPickBest = { groupName -> viewModel?.testGroupAndSelectBest(groupName) },
         onUnfixProxy = { groupName -> viewModel?.unfixProxy(groupName) },
         onUpdateSortOption = { viewModel?.updateSortOption(it) },
         onUpdateSingleColumn = { viewModel?.updateSingleColumn(it) },
@@ -203,6 +204,7 @@ private fun ProxyScreenContent(
     onTestGroupDelay: (String) -> Unit = {},
     onCancelGroupDelay: (String) -> Unit = {},
     onTestGroupTcp: (String) -> Unit = {},
+    onTestAndPickBest: (String) -> Unit = {},
     onUnfixProxy: (String) -> Unit = {},
     onUpdateSortOption: (Int) -> Unit = {},
     onUpdateSingleColumn: (Boolean) -> Unit = {},
@@ -926,7 +928,16 @@ private fun ProxyScreenContent(
                 ),
             )
         }
-        val moreEntries = remember(singleColumn, showGroupIcons, singleColumnLabel, showGroupIconsLabel) {
+        val pickBestLabel = stringResource(R.string.proxy_test_and_select_best)
+        val moreEntries = remember(
+            singleColumn,
+            showGroupIcons,
+            singleColumnLabel,
+            showGroupIconsLabel,
+            pickBestLabel,
+            selectedGroupName,
+            groups,
+        ) {
             listOf(
                 DropdownEntry(
                     items = listOf(
@@ -939,6 +950,19 @@ private fun ProxyScreenContent(
                             text = showGroupIconsLabel,
                             selected = showGroupIcons,
                             onClick = { onUpdateShowGroupIcons(!showGroupIcons) },
+                        ),
+                    ),
+                ),
+                // 作用于当前展开的组；没展开就取第一个
+                DropdownEntry(
+                    items = listOf(
+                        DropdownItem(
+                            text = pickBestLabel,
+                            selected = false,
+                            onClick = {
+                                val target = selectedGroupName ?: groups.firstOrNull()?.name
+                                if (target != null) onTestAndPickBest(target)
+                            },
                         ),
                     ),
                 ),
@@ -1319,8 +1343,12 @@ private fun formatGroupSubtitle(group: ProxyGroupUi): String = buildString {
     }
 }
 
-private fun delayFailureRes(delay: Int): Int =
-    if (delay == DelayResult.TIMEOUT) R.string.proxy_timeout else R.string.proxy_delay_failed
+private fun delayFailureRes(delay: Int): Int = when (delay) {
+        DelayResult.TIMEOUT -> R.string.proxy_timeout
+        DelayResult.UNSUPPORTED -> R.string.proxy_delay_unsupported
+        DelayResult.REFUSED -> R.string.proxy_delay_refused
+        else -> R.string.proxy_delay_failed
+    }
 
 @Composable
 private fun ProxyNodeCard(
@@ -1342,10 +1370,10 @@ private fun ProxyNodeCard(
         delay < 0 -> stringResource(delayFailureRes(delay))
         else -> "$delay"
     }
-    // HTTP 测不出（隧道没连、节点不通）时退回 TCP 握手值，前缀 T 区分口径
+    // HTTP 测不出（隧道没连、节点不通）时退回 TCP 握手值，前缀 T 区分口径；失败只给 T!
     val tcpText = when {
         tcpDelay == null -> null
-        tcpDelay < 0 -> "T${stringResource(delayFailureRes(tcpDelay)).take(1)}"
+        tcpDelay < 0 -> "T!"
         else -> "T$tcpDelay"
     }
     val shownText = delayText ?: tcpText

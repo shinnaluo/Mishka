@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.mishka.domain.model.DelayResult
 import java.io.IOException
+import java.net.ConnectException
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
@@ -27,6 +28,8 @@ object TcpDelayProbe {
             elapsed.toInt().coerceIn(1, MAX_DELAY_MS)
         } catch (e: SocketTimeoutException) {
             DelayResult.TIMEOUT
+        } catch (e: ConnectException) {
+            DelayResult.REFUSED
         } catch (e: IOException) {
             DelayResult.FAILED
         }

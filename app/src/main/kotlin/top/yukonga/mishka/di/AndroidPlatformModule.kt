@@ -7,9 +7,11 @@ import top.yukonga.mishka.data.backup.BackupManager
 import top.yukonga.mishka.data.database.getAppDatabase
 import top.yukonga.mishka.platform.AppListProvider
 import top.yukonga.mishka.platform.BootStartManager
+import top.yukonga.mishka.platform.NetworkChangeSignal
 import top.yukonga.mishka.platform.PlatformStorage
 import top.yukonga.mishka.platform.PlatformSystemInfo
 import top.yukonga.mishka.platform.ProxyServiceController
+import top.yukonga.mishka.platform.SystemDnsObserver
 import top.yukonga.mishka.platform.WifiPolicyController
 import top.yukonga.mishka.service.ProfileUpdateScheduler
 
@@ -25,6 +27,9 @@ val androidPlatformModule: Module = module {
     single { AppListProvider(androidContext()) }
     single { WifiPolicyController(androidContext()) }
     single { BootStartManager(androidContext()) }
+    // 物理网络切换信号（供测速缓存失效用），与 MishkaApplication 的 DNS 观察互不干扰
+    single { SystemDnsObserver(androidContext()) }
+    single { NetworkChangeSignal(get()) }
     single { BackupManager(androidContext(), get(), get(), get(), get()) }
     single { ProfileUpdateScheduler(androidContext(), get(), get()) }
 }
