@@ -7,8 +7,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.drawable.Icon
 import android.widget.RemoteViews
 import top.yukonga.mishka.MainActivity
@@ -230,28 +228,25 @@ object NotificationHelper {
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             .addAction(actions[0])
             .addAction(actions[1])
-        // 有触发应用时只替换「收起态」的内容视图：第二行右侧空出来的地方写应用名。
+        // 有触发应用时把内容换成自定义两行布局：第二行右侧空出来的地方写应用名。
         // 系统模板的右下角是时间戳（这里已 setShowWhen(false)），没有 API 能往里塞文字。
-        // 展开态必须留给系统模板：自己塞 bigContentView 会把模板整块顶掉，
-        // 连带通知里的「最快节点 / 下一个订阅」两个动作按钮一起消失。
+        //
+        // 必须配 DecoratedCustomViewStyle：裸的自定义视图会把模板整块顶掉，
+        // 结果就是收起态丢了应用图标、展开态丢了「最快节点 / 下一个订阅」两个动作按钮，
+        // 甚至整块空白。这个 style 的作用正是「保留头部与动作按钮，只换中间内容」。
         if (!triggerApp.isNullOrEmpty()) {
-            builder.setCustomContentView(triggerContentView(context, title, content, triggerApp))
+            val contentView = triggerContentView(context, title, content, triggerApp)
+            builder.setStyle(Notification.DecoratedCustomViewStyle())
+            builder.setCustomContentView(contentView)
+            builder.setCustomBigContentView(contentView)
         }
         return builder.build()
     }
 
-    /** 把应用图标画成指定 dp 大小的位图：自适应图标直接塞进 RemoteViews 会有不渲染的情况。 */
-    private fun appIconBitmap(context: Context, sizeDp: Int): Bitmap? = runCatching {
-        val icon = context.packageManager.getApplicationIcon(context.packageName)
-        val size = (sizeDp * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
-        Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).also { bitmap ->
-            val canvas = Canvas(bitmap)
-            icon.setBounds(0, 0, size, size)
-            icon.draw(canvas)
-        }
-    }.getOrNull()
-
-    /** 代理通知的自定义内容视图，颜色跟随深/浅色模式，避免白底白字。 */
+    /**
+     * 代理通知的自定义内容视图，颜色跟随深/浅色模式，避免白底白字。
+     * 不画应用图标：DecoratedCustomViewStyle 的头部会带上图标和应用名，重复画会出现两个图标。
+     */
     private fun triggerContentView(
         context: Context,
         title: String,
@@ -270,9 +265,6 @@ object NotificationHelper {
             setTextColor(R.id.notification_vpn_title, primary)
             setTextColor(R.id.notification_vpn_content, secondary)
             setTextColor(R.id.notification_vpn_trigger, tertiary)
-            // 自定义内容视图会顶掉系统模板里的应用图标，这里自己补上，否则通知左侧是空的。
-            // 自适应图标在 RemoteViews 里直接给 Icon 有不渲染的情况，先画成位图最稳。
-            appIconBitmap(context, 26)?.let { setImageViewBitmap(R.id.notification_vpn_icon, it) }
         }
     }
 
