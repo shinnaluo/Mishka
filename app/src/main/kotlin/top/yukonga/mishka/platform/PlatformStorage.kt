@@ -62,6 +62,10 @@ object StorageKeys {
     // 之后两份各自独立，用户改了哪份就是哪份
     const val APP_TRIGGER_MIGRATED = "app_trigger_migrated"
 
+    // 当前这个代理会话是不是由「按应用自动连接」拉起来的。必须落盘：
+    // 服务被系统回收后 START_STICKY 重建时内存状态全丢，不落盘就再也不会去关它
+    const val APP_TRIGGER_OWNED = "app_trigger_owned"
+
     // 代理页设置
     const val PROXY_NODE_SORT_OPTION = "proxy_node_sort_option"
     const val PROXY_GROUP_SHOW_ICONS = "proxy_group_show_icons"

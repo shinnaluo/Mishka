@@ -86,6 +86,14 @@ class RootTriggerService : Service() {
     override fun onCreate() {
         super.onCreate()
         NotificationHelper.createChannels(this)
+        // 服务被系统回收后会被 START_STICKY 重建，内存里的归属标记跟着丢，
+        // 代理就会变成「没人认领」而永远不关。所以归属状态从存储里恢复。
+        startedByTrigger = storage.getString(StorageKeys.APP_TRIGGER_OWNED, "false") == "true"
+        val state = ProxyServiceBridge.state.value.state
+        if (startedByTrigger && (state == ProxyState.Stopped || state == ProxyState.Error)) {
+            // 代理早就没了，标记是残留，清掉免得以后误关别人手动开的会话
+            setOwned(false)
+        }
         if (!startAsForeground()) {
             stopSelf()
             return
@@ -310,7 +318,7 @@ class RootTriggerService : Service() {
                 continue
             }
             val process = runCatching {
-                ProcessBuilder(su, "-c", heartbeatScript(packages)).redirectErrorStream(true).start()
+                ProcessBuilder(su, "-c", heartbeatScript()).redirectErrorStream(true).start()
             }.getOrNull()
             if (process == null) {
                 Log.w(TAG, "failed to start heartbeat shell")
@@ -365,10 +373,19 @@ class RootTriggerService : Service() {
     }
 
     /** 进程名可能是 pkg 或 pkg:子进程名，统一还原成包名；不在名单里返回 null。 */
-    private fun matchWatched(processName: String, watched: Set<String>): String? = when {
-        processName in watched -> processName
-        else -> processName.substringBefore(':').takeIf { it in watched && processName.contains(':') }
+    private fun matchWatched(rawName: String, watched: Set<String>): String? {
+        val processName = sanitize(rawName)
+        if (processName.isEmpty()) return null
+        return when {
+            processName in watched -> processName
+            processName.contains(':') && processName.substringBefore(':') in watched -> processName.substringBefore(':')
+            else -> null
+        }
     }
+
+    /** cmdline 是按 NUL 分隔的原始字节，读出来可能带不可见字符，只保留可打印部分。 */
+    private fun sanitize(rawName: String): String =
+        rawName.takeWhile { it.code in 32..126 }.trim()
 
     /**
      * 死了一个进程不代表应用没了（多进程很常见），所以再确认一次。
@@ -389,7 +406,7 @@ class RootTriggerService : Service() {
         val packages = watchedPackages()
         if (packages.isEmpty()) return@withContext emptySet<String>()
         val process = runCatching {
-            ProcessBuilder(su, "-c", "${scanBody(packages)}; echo $TICK_MARKER").redirectErrorStream(true).start()
+            ProcessBuilder(su, "-c", "${scanBody()}; echo $TICK_MARKER").redirectErrorStream(true).start()
         }.getOrNull() ?: return@withContext null
         val watchdog = launch {
             delay(SCAN_TIMEOUT_MS)
@@ -397,7 +414,7 @@ class RootTriggerService : Service() {
         }
         try {
             val text = process.inputStream.bufferedReader().readText()
-            text.lineSequence().mapNotNull { matchWatched(it.trim(), packages) }.toSet()
+            text.lineSequence().mapNotNull { matchWatched(it, packages) }.toSet()
         } catch (e: Exception) {
             Log.w(TAG, "scanOnce failed: ${e.javaClass.simpleName}")
             null
@@ -421,7 +438,7 @@ class RootTriggerService : Service() {
                 alive.clear()
                 if (watchedPackages() != packages) return
             } else {
-                matchWatched(line.trim(), packages)?.let { alive += it }
+                matchWatched(line, packages)?.let { alive += it }
             }
         }
     }
@@ -442,7 +459,7 @@ class RootTriggerService : Service() {
         // Stopped/Error 只可能来自用户手动断开或内核异常：此时不再自动拉起，
         // 等名单内应用下次启动再触发，避免「手动关了又被打开」
         if ((state == ProxyState.Stopped || state == ProxyState.Error) && startedByTrigger) {
-            startedByTrigger = false
+            setOwned(false)
         }
 
         if (active) {
@@ -467,7 +484,7 @@ class RootTriggerService : Service() {
             startIssuedAt = now
             val started = runCatching { controller.start() }.getOrDefault(false)
             if (started) {
-                startedByTrigger = true
+                setOwned(true)
             } else {
                 Log.w(TAG, "controller.start() returned false")
                 startIssuedAt = 0L
@@ -482,10 +499,16 @@ class RootTriggerService : Service() {
             delay(STOP_GRACE_MS)
             if (ProxyServiceBridge.state.value.state == ProxyState.Running && startedByTrigger) {
                 controller.stop()
-                startedByTrigger = false
+                setOwned(false)
             }
             stopJob = null
         }
+    }
+
+    /** 归属标记同时写内存和存储：重建后还能认出这是自己拉起来的会话。 */
+    private fun setOwned(owned: Boolean) {
+        startedByTrigger = owned
+        storage.putString(StorageKeys.APP_TRIGGER_OWNED, if (owned) "true" else "false")
     }
 
     /** 一次性迁移：老版本只有受代理名单，升级后拿它当初始触发名单，之后互不影响。 */
@@ -511,25 +534,23 @@ class RootTriggerService : Service() {
 
     /**
      * 扫描体：整轮不产生子进程，全靠 shell 内建命令。先按 oom_score_adj 粗筛
-     * （glob 展开不开进程），只对少数在用进程读 cmdline 比对进程名。
-     * 用进程名而不是 UID，避免共享 UID 的应用互相误触发。
+     * （glob 展开不开进程），只把少数在用进程的 cmdline 打印出来。
+     * 匹配放在 Kotlin 侧做：cmdline 里是 NUL 分隔的原始字节，交给 shell 的 case
+     * 比对容易被 NUL 或不可见字符搞坏，输出文本再解析最稳。
      */
-    private fun scanBody(packages: Set<String>): String {
-        val pats = packages.joinToString("|") { "$it|$it:*" }
-        return "for f in /proc/[0-9]*/oom_score_adj; do " +
+    private fun scanBody(): String =
+        "for f in /proc/[0-9]*/oom_score_adj; do " +
             "read -r a < \"\$f\" 2>/dev/null || continue; " +
             "[ -n \"\$a\" ] || continue; " +
             "[ \"\$a\" -lt $IN_USE_OOM_ADJ ] 2>/dev/null || continue; " +
             "p=\${f#/proc/}; p=\${p%%/*}; " +
             "read -r c < /proc/\$p/cmdline 2>/dev/null; " +
-            "[ -n \"\$c\" ] || continue; " +
-            "case \"\$c\" in $pats) echo \"\$c\";; esac; " +
+            "[ -n \"\$c\" ] && echo \"\$c\"; " +
             "done"
-    }
 
     /** 心跳脚本：先扫一轮再睡，保证启动后立刻有一次基线。 */
-    private fun heartbeatScript(packages: Set<String>): String =
-        "while :; do ${scanBody(packages)}; echo $TICK_MARKER; sleep $HEARTBEAT_SECONDS; done"
+    private fun heartbeatScript(): String =
+        "while :; do ${scanBody()}; echo $TICK_MARKER; sleep $HEARTBEAT_SECONDS; done"
 
     private fun setBootReceiverEnabled(enabled: Boolean) {
         runCatching {

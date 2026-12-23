@@ -79,7 +79,7 @@ class MishkaApplication : Application() {
      * 按应用自动连接（root 通路）的自愈：功能开着但服务被系统清掉、或升级后没被拉起来时，
      * 应用进程一启动就把它补上。已经是前台运行时再发一次 intent 只是多一次 onStartCommand，无副作用。
      */
-    private fun ensureAppTriggerService() {
+    fun ensureAppTriggerService() {
         val enabled = runCatching {
             PlatformStorage(this).getString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false") == "true"
         }.getOrDefault(false)
