@@ -111,6 +111,8 @@ android {
         targetSdk = ProjectConfig.Android.TARGET_SDK
         versionName = ProjectConfig.VERSION_NAME
         versionCode = gitVersionCode
+        // 只保留实际用到的语言（en/简/繁），库自带的其余翻译一并裁掉
+        androidResources.localeFilters += listOf("en", "zh-rCN", "zh-rTW")
     }
     dependenciesInfo {
         includeInApk = false
@@ -213,14 +215,28 @@ abstract class DownloadGeoFilesTask : DefaultTask() {
 
 val downloadGeoFiles = tasks.register<DownloadGeoFilesTask>("downloadGeoFiles") {
     description = "Download the prebuilt Geo data and rule bundle into the assets source set"
-    sources.set(
-        mapOf(
-            "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb" to "geoip.metadb",
-            "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat" to "geosite.dat",
-            "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb" to "ASN.mmdb",
-            "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/BundleMRS.7z" to "BundleMRS.7z",
-        )
-    )
+    // 只打「规则真正会用到」的两份库：GEOIP/GEOSITE 规则依赖 geoip.metadb + geosite.dat。
+    // ASN.mmdb 只有 asn 规则用、BundleMRS.7z 只有 .mrs 规则源用，二者合计 14.5MB，
+    // 本 fork 的配置不用它们，默认不打进包；需要时传 -Pmishka.fullGeo=true。
+    val fullGeo = providers.gradleProperty("mishka.fullGeo").orElse("false").get().toBoolean()
+    val sources = buildMap {
+        put("https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb", "geoip.metadb")
+        put("https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat", "geosite.dat")
+        if (fullGeo) {
+            put("https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb", "ASN.mmdb")
+            put("https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/BundleMRS.7z", "BundleMRS.7z")
+        }
+    }
+    sources.set(sources)
+    // 精简模式下要把以前下载过的整包数据删掉，否则会继续留在 assets 里
+    doFirst {
+        if (!fullGeo) {
+            listOf("ASN.mmdb", "BundleMRS.7z").forEach { name ->
+                val stale = File(layout.projectDirectory.dir("src/main/assets").asFile, name)
+                if (stale.exists() && stale.delete()) logger.lifecycle("removed stale $name")
+            }
+        }
+    }
     outputDir.set(layout.projectDirectory.dir("src/main/assets"))
     // 上游 latest tag 原地更新时 URL 不变，强制每次显式调用均重新拉取
     outputs.upToDateWhen { false }

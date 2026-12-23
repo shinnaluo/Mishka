@@ -282,8 +282,11 @@ object ProfileFileOps {
         bundledGeoLock.withLock {
             val dir = getGeodataDir(context)
             val updateDate = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+            // 精简构建里可能没打 ASN.mmdb / BundleMRS.7z，缺失的直接跳过，别每次更新都刷一条失败日志
+            val available = runCatching { context.assets.list("")?.toSet().orEmpty() }.getOrDefault(emptySet())
             for (name in bundledGeo) {
                 currentCoroutineContext().ensureActive()
+                if (available.isNotEmpty() && name !in available) continue
                 val target = File(dir, name)
                 if (target.isFile && target.lastModified() >= updateDate && target.length() > 0) continue
                 val temp = File.createTempFile("geo-", ".tmp", dir)
