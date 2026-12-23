@@ -6,9 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.res.Configuration
 import android.graphics.drawable.Icon
-import android.widget.RemoteViews
 import top.yukonga.mishka.MainActivity
 import top.yukonga.mishka.R
 import top.yukonga.mishka.service.NotificationHelper.PROFILE_PROGRESS_ID_BASE
@@ -215,8 +213,13 @@ object NotificationHelper {
 
         val actions = quickActions(context, QUICK_ACTION_REQUEST_BASE + 2)
         val title = "$profileName • $uploadTotal↑ $downloadTotal↓"
-        val content = "$uploadSpeed↑ $downloadSpeed↓"
-        val builder = Notification.Builder(context, CHANNEL_VPN)
+        // 触发应用名跟在速率后面：系统模板第二行只有这一块可写文字的位置，
+        // 做成自定义视图会把通知撑高（头部一行 + 内容两行），也踩过图标、动作按钮被顶掉的坑。
+        val content = buildString {
+            append("$uploadSpeed↑ $downloadSpeed↓")
+            if (!triggerApp.isNullOrEmpty()) append("  ·  ").append(triggerApp)
+        }
+        return Notification.Builder(context, CHANNEL_VPN)
             .setContentTitle(title)
             .setContentText(content)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
@@ -228,44 +231,7 @@ object NotificationHelper {
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             .addAction(actions[0])
             .addAction(actions[1])
-        // 有触发应用时把内容换成自定义两行布局：第二行右侧空出来的地方写应用名。
-        // 系统模板的右下角是时间戳（这里已 setShowWhen(false)），没有 API 能往里塞文字。
-        //
-        // 必须配 DecoratedCustomViewStyle：裸的自定义视图会把模板整块顶掉，
-        // 结果就是收起态丢了应用图标、展开态丢了「最快节点 / 下一个订阅」两个动作按钮，
-        // 甚至整块空白。这个 style 的作用正是「保留头部与动作按钮，只换中间内容」。
-        if (!triggerApp.isNullOrEmpty()) {
-            val contentView = triggerContentView(context, title, content, triggerApp)
-            builder.setStyle(Notification.DecoratedCustomViewStyle())
-            builder.setCustomContentView(contentView)
-            builder.setCustomBigContentView(contentView)
-        }
-        return builder.build()
-    }
-
-    /**
-     * 代理通知的自定义内容视图，颜色跟随深/浅色模式，避免白底白字。
-     * 不画应用图标：DecoratedCustomViewStyle 的头部会带上图标和应用名，重复画会出现两个图标。
-     */
-    private fun triggerContentView(
-        context: Context,
-        title: String,
-        content: String,
-        triggerApp: String,
-    ): RemoteViews {
-        val night = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                Configuration.UI_MODE_NIGHT_YES
-        val primary = if (night) 0xF2FFFFFF.toInt() else 0xE6000000.toInt()
-        val secondary = if (night) 0xB3FFFFFF.toInt() else 0x99000000.toInt()
-        val tertiary = if (night) 0x80FFFFFF.toInt() else 0x66000000.toInt()
-        return RemoteViews(context.packageName, R.layout.notification_vpn_content).apply {
-            setTextViewText(R.id.notification_vpn_title, title)
-            setTextViewText(R.id.notification_vpn_content, content)
-            setTextViewText(R.id.notification_vpn_trigger, triggerApp)
-            setTextColor(R.id.notification_vpn_title, primary)
-            setTextColor(R.id.notification_vpn_content, secondary)
-            setTextColor(R.id.notification_vpn_trigger, tertiary)
-        }
+            .build()
     }
 
     fun buildWifiPolicyServiceNotification(context: Context): Notification {
