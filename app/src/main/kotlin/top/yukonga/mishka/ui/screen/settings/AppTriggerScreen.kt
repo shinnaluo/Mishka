@@ -1,7 +1,11 @@
 package top.yukonga.mishka.ui.screen.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -28,9 +32,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import top.yukonga.mishka.BuildConfig
 import top.yukonga.mishka.R
 import top.yukonga.mishka.platform.PlatformStorage
+import top.yukonga.mishka.platform.ProxyServiceBridge
 import top.yukonga.mishka.platform.StorageKeys
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import top.yukonga.mishka.ui.component.AdaptiveTopAppBar
 import top.yukonga.mishka.ui.component.BackNavigationIcon
 import top.yukonga.mishka.ui.component.CardItem
@@ -130,6 +139,50 @@ fun AppTriggerScreen(
         storage.putStringSet(StorageKeys.APP_TRIGGER_PACKAGES, next)
     }
 
+    /** 诊断报告：版本/开关/名单规模 + 最近一拍判定 + 决策轨迹，出问题时不用再靠回忆描述 */
+    fun buildDiagnostic(): String = buildString {
+        appendLine(context.getString(R.string.app_trigger_diag_title))
+        appendLine("version: ${BuildConfig.VERSION_NAME}")
+        appendLine("time: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
+        val rootEnabled = storage.getString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false") == "true"
+        appendLine("root listen: $rootEnabled")
+        appendLine("trigger list: ${selected.size}")
+        appendLine("close delay: ${if (closeDelay <= 0) "off" else "${closeDelay}s"}")
+        appendLine("owned by trigger: ${storage.getString(StorageKeys.APP_TRIGGER_OWNED, "-")}")
+        appendLine("user stopped: ${storage.getString(StorageKeys.APP_TRIGGER_USER_STOP, "-")}")
+        appendLine("vpn state: ${ProxyServiceBridge.state.value.state}")
+        appendLine("last run: ${storage.getString(StorageKeys.APP_TRIGGER_LAST_COST, "-").orEmpty()}")
+        appendLine("alive now: ${storage.getString(StorageKeys.APP_TRIGGER_LAST_ALIVE, "-").orEmpty()}")
+        appendLine("--- decisions ---")
+        append(storage.getString(StorageKeys.APP_TRIGGER_DIAG_LOG, "-").orEmpty())
+    }
+
+    fun copyDiagnostic() {
+        val text = buildDiagnostic()
+        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        if (clipboard == null) {
+            Toast.makeText(context, R.string.app_trigger_diag_failed, Toast.LENGTH_SHORT).show()
+            return
+        }
+        clipboard.setPrimaryClip(ClipData.newPlainText("Mishka", text))
+        Toast.makeText(context, R.string.app_trigger_diag_copied, Toast.LENGTH_SHORT).show()
+    }
+
+    fun shareDiagnostic() {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, buildDiagnostic())
+        }
+        runCatching {
+            context.startActivity(
+                Intent.createChooser(intent, context.getString(R.string.app_trigger_diag_share))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.onFailure {
+            Toast.makeText(context, R.string.app_trigger_diag_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     // 已选的排前面，方便回看；其余按名称
     val visible = remember(apps, showSystemApps, selected) {
         apps.filter { showSystemApps || !it.isSystemApp }
@@ -227,6 +280,20 @@ fun AppTriggerScreen(
                                     )
                                 },
                                 holdDownState = closeDelay > 0,
+                            )
+                        },
+                        CardItem("copy_diag") {
+                            ArrowPreference(
+                                title = stringResource(R.string.app_trigger_diag_copy),
+                                summary = stringResource(R.string.app_trigger_diag_summary),
+                                onClick = { copyDiagnostic() },
+                            )
+                        },
+                        CardItem("share_diag") {
+                            ArrowPreference(
+                                title = stringResource(R.string.app_trigger_diag_share),
+                                summary = stringResource(R.string.app_trigger_diag_share_summary),
+                                onClick = { shareDiagnostic() },
                             )
                         },
                     ),

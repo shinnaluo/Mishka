@@ -80,6 +80,7 @@ data class ProxyUiState(
     // TCP 握手延迟，键是节点名；与 /proxies 的 HTTP 延迟分开存，不互相覆盖
     val tcpDelays: ImmutableMap<String, Int> = persistentMapOf(),
     val testingTcpGroups: ImmutableSet<String> = persistentSetOf(),
+    val testingTcpNodes: ImmutableSet<String> = persistentSetOf(),
     val error: String = "",
     // mihomo 出站模式，小写；取不到配置时为空串
     val mode: String = "",
@@ -199,6 +200,7 @@ class ProxyViewModel(
                 testingGroups = persistentSetOf(),
                 testingNodes = persistentSetOf(),
                 testingTcpGroups = persistentSetOf(),
+                testingTcpNodes = persistentSetOf(),
             )
             loadProxies()
         } else {
@@ -540,6 +542,41 @@ class ProxyViewModel(
 
     fun cancelGroupTcpDelayTest(group: String) {
         tcpTestJobs[group]?.cancel()
+    }
+
+    /** 单节点 TCP 握手：长按节点延迟徽章触发，只测这一个，不用等整组。 */
+    fun testNodeTcpDelay(groupName: String, nodeName: String) {
+        if (nodeName in _uiState.value.testingTcpNodes) return
+        val manager = fileManager ?: return
+        val uuid = getActiveUuid() ?: return
+        groupOf(groupName) ?: return
+
+        _uiState.value = _uiState.value.copy(
+            testingTcpNodes = (_uiState.value.testingTcpNodes + nodeName).toPersistentSet(),
+        )
+        val timeout = speedTestTimeoutMs()
+        viewModelScope.launch {
+            try {
+                val endpoint = withContext(Dispatchers.IO) { loadEndpoints(manager, uuid)[nodeName] }
+                if (endpoint == null) {
+                    Log.w(TAG, "No endpoint for node, skip tcp delay")
+                    return@launch
+                }
+                val delay = TcpDelayProbe.handshake(endpoint.host, endpoint.port, timeout)
+                _uiState.value = _uiState.value.copy(
+                    tcpDelays = (_uiState.value.tcpDelays + (nodeName to delay)).toPersistentMap(),
+                )
+                persistDelays(_uiState.value.groups)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Node tcp delay failed", e)
+            } finally {
+                _uiState.value = _uiState.value.copy(
+                    testingTcpNodes = (_uiState.value.testingTcpNodes - nodeName).toPersistentSet(),
+                )
+            }
+        }
     }
 
     fun testNodeDelay(groupName: String, nodeName: String) {

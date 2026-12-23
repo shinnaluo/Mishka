@@ -1,6 +1,7 @@
 package top.yukonga.mishka.data.speedtest
 
 import top.yukonga.mishka.platform.ProfileFileManager
+import java.io.File
 
 /**
  * 节点地址索引：从订阅 YAML 里取 name -> server/port。
@@ -18,9 +19,8 @@ object ProxyEndpointIndex {
 
     /** 汇总订阅目录下所有 YAML 的节点地址；读不到就返回空表，调用方按「无地址」处理。 */
     fun load(fileManager: ProfileFileManager, uuid: String): Map<String, Endpoint> {
-        val files = runCatching { fileManager.listImportedFiles(uuid) }.getOrNull().orEmpty()
-        if (files.isEmpty()) return emptyMap()
         val result = LinkedHashMap<String, Endpoint>()
+        val files = runCatching { fileManager.listImportedFiles(uuid) }.getOrNull().orEmpty()
         files.forEach { relativePath ->
             if (!relativePath.endsWith(".yaml", true) && !relativePath.endsWith(".yml", true)) return@forEach
             val text = runCatching { fileManager.readImportedFile(uuid, relativePath) }.getOrNull()
@@ -28,7 +28,27 @@ object ProxyEndpointIndex {
             if (text.length > MAX_FILE_CHARS) return@forEach
             parse(text, result)
         }
+        // proxy-provider 的节点来自远程，不会写进订阅文件，mihomo 另存一份缓存，从那里补
+        providerCacheFiles(fileManager).forEach { file ->
+            val text = runCatching {
+                if (file.length() > MAX_FILE_CHARS) return@forEach
+                file.readText()
+            }.getOrNull() ?: return@forEach
+            parse(text, result)
+        }
         return result
+    }
+
+    /** providers 缓存目录里的节点文件；不存在就返回空（未使用 proxy-provider 时是常态）。 */
+    private fun providerCacheFiles(fileManager: ProfileFileManager): List<File> {
+        val dir = runCatching { File(fileManager.getMihomoWorkDir(), "providers") }.getOrNull()
+            ?: return emptyList()
+        if (!dir.isDirectory) return emptyList()
+        return dir.listFiles { file ->
+            file.isFile && (file.name.endsWith(".yaml", true) ||
+                file.name.endsWith(".yml", true) ||
+                !file.name.contains('.'))
+        }?.toList().orEmpty()
     }
 
     /** 把一段 YAML 文本里的节点地址并入 [out]，同名以先出现的为准。 */

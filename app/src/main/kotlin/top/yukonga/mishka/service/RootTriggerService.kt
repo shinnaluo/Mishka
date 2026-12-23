@@ -30,6 +30,8 @@ import top.yukonga.mishka.platform.ProxyServiceController
 import top.yukonga.mishka.platform.ProxyState
 import top.yukonga.mishka.platform.StorageKeys
 import java.util.Locale
+import java.text.SimpleDateFormat
+import java.util.Date
 
 /**
  * 按应用触发的 root 通路：不需要无障碍，也不做高频轮询。
@@ -100,6 +102,12 @@ class RootTriggerService : Service() {
     /** 最近一拍里仍被判「在用」的进程（包名 + 最低 adj），写进设置页诊断行。 */
     private var aliveDetail = ""
     private var lastDiagWriteAt = 0L
+
+    // 决策轨迹的节流与上一条状态，用于「状态一变就记、没变才降频」
+    private var lastDiagLogAt = 0L
+    private var lastLoggedActive = false
+    private var lastLoggedState = ProxyState.Stopped
+    private val logTimeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
 
     /** 最近一次被切到前台的包（不限于名单内），以及名单应用最后一次在前台的时刻。 */
     @Volatile
@@ -656,6 +664,15 @@ class RootTriggerService : Service() {
             else -> false
         }
         val state = ProxyServiceBridge.state.value.state
+        logDecision(
+            active = active,
+            state = state,
+            inForeground = inForeground,
+            processAlive = processAlive,
+            idleMs = idleMs,
+            closeDelaySec = closeDelaySec,
+            fromScan = fromScan,
+        )
 
         // Stopped/Error 只可能来自用户手动断开或内核异常：此时不再自动拉起，
         // 等名单内应用下次启动再触发，避免「手动关了又被打开」
@@ -712,6 +729,56 @@ class RootTriggerService : Service() {
                 setOwned(false)
             }
             stopJob = null
+        }
+    }
+
+    /**
+     * 记一拍判定摘要。状态没变就按 [DIAG_LOG_INTERVAL_MS] 降频，
+     * 状态一变立刻记：自动起停出问题时，这份轨迹能直接说明是哪一段判定走偏。
+     */
+    private fun logDecision(
+        active: Boolean,
+        state: ProxyState,
+        inForeground: Boolean,
+        processAlive: Boolean,
+        idleMs: Long,
+        closeDelaySec: Int,
+        fromScan: Boolean,
+    ) {
+        val now = SystemClock.elapsedRealtime()
+        val changed = active != lastLoggedActive || state != lastLoggedState
+        if (!changed && now - lastDiagLogAt < DIAG_LOG_INTERVAL_MS) return
+        lastDiagLogAt = now
+        lastLoggedActive = active
+        lastLoggedState = state
+        val idleText = if (idleMs == Long.MAX_VALUE) "inf" else "${idleMs / 1000}s"
+        val line = buildString {
+            append(logTimeFormat.format(Date()))
+            append(" fg=").append(inForeground)
+            append(" alive=").append(processAlive)
+            append(" idle=").append(idleText)
+            append(" close=").append(closeDelaySec).append('s')
+            append(" src=").append(if (fromScan) "scan" else "event")
+            append(" state=").append(state.name.lowercase())
+            append(" owned=").append(startedByTrigger)
+            append(" userStop=").append(userStopped)
+            append(" -> ").append(if (active) "on" else "off")
+        }
+        appendDiag(line)
+    }
+
+    private fun appendDiag(line: String) {
+        val previous = runCatching {
+            storage.getString(StorageKeys.APP_TRIGGER_DIAG_LOG, "")
+        }.getOrNull().orEmpty()
+        val lines = ArrayList<String>(DIAG_LOG_LINES)
+        previous.lineSequence()
+            .filter { it.isNotBlank() }
+            .takeLast(DIAG_LOG_LINES - 1)
+            .forEach { lines.add(it) }
+        lines.add(line)
+        runCatching {
+            storage.putString(StorageKeys.APP_TRIGGER_DIAG_LOG, lines.joinToString("\n"))
         }
     }
 
@@ -819,6 +886,10 @@ class RootTriggerService : Service() {
 
         /** 诊断行写盘节流：内容没变时最长这么久写一次，避免每 5 秒敲一次存储 */
         private const val DIAG_INTERVAL_MS = 15_000L
+
+        /** 决策轨迹保留条数与稳态写入间隔（状态变化不受此限） */
+        private const val DIAG_LOG_LINES = 80
+        private const val DIAG_LOG_INTERVAL_MS = 5_000L
 
         /** adj 低于此值算「真的在前台」：200 是 PERCEPTIBLE（可见但不可操作 / 前台服务） */
         private const val VISIBLE_ADJ = 200

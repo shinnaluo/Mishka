@@ -365,7 +365,14 @@
     <string name="app_trigger_source_heartbeat">periodic scan</string>
     <string name="app_trigger_visible_only">Disconnect when leaving foreground</string>
     <string name="app_trigger_visible_only_summary">Power-saving: proxy turns off once the app goes to background. Off by default, where it waits until every process of the app exits</string>
-    <string name="app_trigger_close_delay">Auto disconnect</string>
+    <string name="app_trigger_close_delay">Auto disconnect</string>
+    <string name="app_trigger_diag_title">Mishka app trigger diagnostics</string>
+    <string name="app_trigger_diag_copy">Copy diagnostics</string>
+    <string name="app_trigger_diag_summary">Version, trigger list size, current decision and recent decisions</string>
+    <string name="app_trigger_diag_share">Share diagnostics</string>
+    <string name="app_trigger_diag_share_summary">Send the same text to another app</string>
+    <string name="app_trigger_diag_copied">Diagnostics copied</string>
+    <string name="app_trigger_diag_failed">Could not export diagnostics</string>
     <string name="app_trigger_close_delay_value">%1$d s after leaving</string>
     <string name="app_trigger_close_delay_off">Only when processes exit</string>
     <string name="app_trigger_alive_now">Currently counted as running: %1$s</string>

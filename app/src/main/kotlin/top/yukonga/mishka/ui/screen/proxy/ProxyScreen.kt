@@ -14,6 +14,7 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,6 +66,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -151,6 +153,7 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 private class GroupRowsCacheEntry(
     val all: ImmutableList<String>,
     val delays: ImmutableMap<String, Int>,
+    val tcpDelays: ImmutableMap<String, Int>,
     val sortOption: Int,
     val rows: ImmutableList<ImmutableList<String>>,
 )
@@ -179,6 +182,7 @@ fun ProxyScreen(
         singleColumn = singleColumn,
         showGroupIcons = showGroupIcons,
         onTestNodeDelay = { groupName, nodeName -> viewModel?.testNodeDelay(groupName, nodeName) },
+        onTestNodeTcp = { groupName, nodeName -> viewModel?.testNodeTcpDelay(groupName, nodeName) },
         onSelectProxy = { groupName, proxyName -> viewModel?.selectProxy(groupName, proxyName) },
         onTestGroupDelay = { groupName -> viewModel?.testGroupDelay(groupName) },
         onCancelGroupDelay = { groupName -> viewModel?.cancelGroupDelayTest(groupName) },
@@ -200,6 +204,7 @@ private fun ProxyScreenContent(
     singleColumn: Boolean = false,
     showGroupIcons: Boolean = true,
     onTestNodeDelay: (String, String) -> Unit = { _, _ -> },
+    onTestNodeTcp: (String, String) -> Unit = { _, _ -> },
     onSelectProxy: (String, String) -> Unit = { _, _ -> },
     onTestGroupDelay: (String) -> Unit = {},
     onCancelGroupDelay: (String) -> Unit = {},
@@ -323,13 +328,16 @@ private fun ProxyScreenContent(
     val rowsCache = remember { mutableMapOf<String, GroupRowsCacheEntry>() }
 
     fun getGroupRows(group: ProxyGroupUi, option: Int): ImmutableList<ImmutableList<String>> {
+        val tcpDelays = uiState.tcpDelays
         val cached = rowsCache[group.name]
-        if (cached != null && cached.all === group.all && cached.delays === group.delays && cached.sortOption == option) {
+        if (cached != null && cached.all === group.all && cached.delays === group.delays &&
+            cached.tcpDelays === tcpDelays && cached.sortOption == option
+        ) {
             return cached.rows
         }
-        val sorted = sortNodes(group.all, group.delays, option)
+        val sorted = sortNodes(group.all, group.delays, tcpDelays, option)
         val chunked = sorted.chunked(2).map { it.toPersistentList() }.toPersistentList()
-        rowsCache[group.name] = GroupRowsCacheEntry(group.all, group.delays, option, chunked)
+        rowsCache[group.name] = GroupRowsCacheEntry(group.all, group.delays, tcpDelays, option, chunked)
         return chunked
     }
 
@@ -572,7 +580,7 @@ private fun ProxyScreenContent(
                                 }
                             } else {
                                 val sortedNodes = remember(selectedGroup.all, selectedGroup.delays, sortOption) {
-                                    sortNodes(selectedGroup.all, selectedGroup.delays, sortOption)
+                                    sortNodes(selectedGroup.all, selectedGroup.delays, uiState.tcpDelays, sortOption)
                                 }
                                 val onSelectThisGroup = remember(onSelectProxyStable, selectedGroup.name) {
                                     { proxyName: String -> onSelectProxyStable(selectedGroup.name, proxyName) }
@@ -710,9 +718,11 @@ private fun ProxyScreenContent(
                                             isFixed = proxyName == selectedGroup.fixed,
                                             isSelectable = selectedGroup.isSelectable,
                                             isTesting = proxyName in uiState.testingNodes,
+                                            isTestingTcp = proxyName in uiState.testingTcpNodes,
                                             modifier = Modifier.fillMaxWidth(),
                                             defaultContainerColor = MiuixTheme.colorScheme.surfaceContainer,
                                             onTestDelay = { onTestNodeDelayStable(selectedGroup.name, it) },
+                                            onTestTcp = { onTestNodeTcp(selectedGroup.name, it) },
                                             onClick = onSelectThisGroup,
                                         )
                                     }
@@ -881,7 +891,9 @@ private fun ProxyScreenContent(
                                                 rowCount = rowCount,
                                                 testingNodes = uiState.testingNodes,
                                                 tcpDelays = uiState.tcpDelays,
+                                                testingTcpNodes = uiState.testingTcpNodes,
                                                 onTestNodeDelay = onTestNodeDelayStable,
+                                                onTestNodeTcp = onTestNodeTcp,
                                                 onSelect = onSelectThisGroup,
                                             )
                                         }
@@ -1268,7 +1280,9 @@ private fun ProxyNodeRow(
     rowCount: Int,
     testingNodes: ImmutableSet<String> = persistentSetOf(),
     tcpDelays: ImmutableMap<String, Int> = persistentMapOf(),
+    testingTcpNodes: ImmutableSet<String> = persistentSetOf(),
     onTestNodeDelay: (String, String) -> Unit = { _, _ -> },
+    onTestNodeTcp: (String, String) -> Unit = { _, _ -> },
     onSelect: (String) -> Unit,
 ) {
     Layout(
@@ -1287,7 +1301,9 @@ private fun ProxyNodeRow(
                     isFixed = proxyName == group.fixed,
                     isSelectable = group.isSelectable,
                     isTesting = proxyName in testingNodes,
+                    isTestingTcp = proxyName in testingTcpNodes,
                     onTestDelay = { onTestNodeDelay(group.name, it) },
+                    onTestTcp = { onTestNodeTcp(group.name, it) },
                     onClick = onSelect,
                 )
             }
@@ -1360,9 +1376,11 @@ private fun ProxyNodeCard(
     isFixed: Boolean,
     isSelectable: Boolean,
     isTesting: Boolean = false,
+    isTestingTcp: Boolean = false,
     modifier: Modifier = Modifier,
     defaultContainerColor: Color = MiuixTheme.colorScheme.surface,
     onTestDelay: (String) -> Unit = {},
+    onTestTcp: (String) -> Unit = {},
     onClick: (String) -> Unit,
 ) {
     val delayText = when {
@@ -1446,17 +1464,18 @@ private fun ProxyNodeCard(
                 Box(
                     modifier = Modifier
                         .sizeIn(minWidth = 28.dp)
-                        .clickable(
-                            enabled = !isTesting,
-                            interactionSource = null,
-                            indication = null,
-                            onClickLabel = testNodeDelayLabel,
-                        ) { onTestDelay(name) },
+                        // 点按测 HTTP 延迟，长按测 TCP 握手（不用等整组）
+                        .pointerInput(name, isTesting, isTestingTcp) {
+                            detectTapGestures(
+                                onTap = { if (!isTesting && !isTestingTcp) onTestDelay(name) },
+                                onLongPress = { if (!isTesting && !isTestingTcp) onTestTcp(name) },
+                            )
+                        },
                     contentAlignment = Alignment.CenterEnd,
                 ) {
                     // 三态互斥，行高由节点名主导防抖动
                     when {
-                        isTesting -> CircularProgressIndicator(
+                        isTesting || isTestingTcp -> CircularProgressIndicator(
                             size = 12.dp,
                             strokeWidth = 2.dp,
                         )
@@ -1500,10 +1519,11 @@ private fun ProxyNodeCard(
     }
 }
 
-// 延迟排序超时与未测沉底，倒序仅翻转有效部分
+// 延迟排序超时与未测沉底，倒序仅翻转有效部分；HTTP 没值时用 TCP 握手值补位
 private fun sortNodes(
     names: List<String>,
     delays: Map<String, Int>,
+    tcpDelays: Map<String, Int> = emptyMap(),
     sortOption: Int,
 ): List<String> {
     val key = sortOption / 2
@@ -1515,16 +1535,22 @@ private fun sortNodes(
         }
 
         2 -> {
+            fun score(name: String): Int? {
+                val http = delays[name]
+                if (http != null && http > 0) return http
+                val tcp = tcpDelays[name]
+                return if (tcp != null && tcp > 0) tcp else null
+            }
+
             val valid = ArrayList<String>(names.size)
             val invalid = ArrayList<String>()
             for (name in names) {
-                val d = delays[name]
-                if (d != null && d > 0) valid.add(name) else invalid.add(name)
+                if (score(name) != null) valid.add(name) else invalid.add(name)
             }
             if (reverse) {
-                valid.sortByDescending { delays[it] ?: Int.MAX_VALUE }
+                valid.sortByDescending { score(it) ?: Int.MAX_VALUE }
             } else {
-                valid.sortBy { delays[it] ?: Int.MAX_VALUE }
+                valid.sortBy { score(it) ?: Int.MAX_VALUE }
             }
             valid.addAll(invalid)
             valid

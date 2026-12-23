@@ -86,6 +86,9 @@ object StorageKeys {
     // 进程是否存活区分不出「前台服务撑着的后台进程」，所以关闭主要靠这条倒计时
     const val APP_TRIGGER_CLOSE_DELAY_SEC = "app_trigger_close_delay_sec"
 
+    // 最近若干拍子的判定摘要（滚动覆盖），自动起停不生效时用来定位卡在哪一步
+    const val APP_TRIGGER_DIAG_LOG = "app_trigger_diag_log"
+
     // 代理页设置
     const val PROXY_NODE_SORT_OPTION = "proxy_node_sort_option"
     const val PROXY_GROUP_SHOW_ICONS = "proxy_group_show_icons"
