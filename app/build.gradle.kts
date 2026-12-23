@@ -219,7 +219,7 @@ val downloadGeoFiles = tasks.register<DownloadGeoFilesTask>("downloadGeoFiles") 
     // ASN.mmdb 只有 asn 规则用、BundleMRS.7z 只有 .mrs 规则源用，二者合计 14.5MB，
     // 本 fork 的配置不用它们，默认不打进包；需要时传 -Pmishka.fullGeo=true。
     val fullGeo = providers.gradleProperty("mishka.fullGeo").orElse("false").get().toBoolean()
-    val sources = buildMap {
+    val geoSources = buildMap {
         put("https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb", "geoip.metadb")
         put("https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat", "geosite.dat")
         if (fullGeo) {
@@ -227,7 +227,7 @@ val downloadGeoFiles = tasks.register<DownloadGeoFilesTask>("downloadGeoFiles") 
             put("https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/BundleMRS.7z", "BundleMRS.7z")
         }
     }
-    sources.set(sources)
+    sources.set(geoSources)
     // 精简模式下要把以前下载过的整包数据删掉，否则会继续留在 assets 里
     doFirst {
         if (!fullGeo) {
