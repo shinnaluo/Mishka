@@ -351,8 +351,6 @@
     <string name="settings_app_trigger_accessibility_summary">Enable Mishka’s accessibility service when root is unavailable</string>
     <string name="settings_app_trigger_list">Trigger list</string>
     <string name="settings_app_trigger_list_summary">%1$d apps: proxy turns on when one of them starts, off when all exit</string>
-    <string name="settings_app_proxy_list">Proxied apps</string>
-    <string name="settings_app_proxy_list_summary">Choose which apps’ traffic goes through the proxy</string>
     <string name="app_trigger_list_title">Trigger list</string>
     <string name="app_trigger_list_hint">This list decides who starts the proxy automatically, independent of the proxied apps list. Matching is done on app processes, so other apps sharing the same UID (such as Google services) won’t trigger it by accident.</string>
     <string name="app_trigger_list_show_system">Show system apps</string>

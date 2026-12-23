@@ -1152,6 +1152,7 @@ private fun NavEntryBuilder.registerSettingsEntries(
     entry<Route.NetworkSettings>(swipeDismiss = swipeDismiss) { route -> settingsDetailRenderer(route, onPush, onPop) }
     entry<Route.MetaSettings>(swipeDismiss = swipeDismiss) { route -> settingsDetailRenderer(route, onPush, onPop) }
     entry<Route.AppProxy>(swipeDismiss = swipeDismiss) { route -> settingsDetailRenderer(route, onPush, onPop) }
+    entry<Route.AppTrigger>(swipeDismiss = swipeDismiss) { route -> settingsDetailRenderer(route, onPush, onPop) }
     entry<Route.WifiPolicy>(swipeDismiss = swipeDismiss) { route -> settingsDetailRenderer(route, onPush, onPop) }
     entry<Route.ThemeSettings>(swipeDismiss = swipeDismiss) { route -> settingsDetailRenderer(route, onPush, onPop) }
     entry<Route.ExternalControl>(swipeDismiss = swipeDismiss) { route -> settingsDetailRenderer(route, onPush, onPop) }

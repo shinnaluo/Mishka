@@ -345,14 +345,6 @@ fun SettingsScreen(
                             holdDownState = selectedRoute is Route.AppTrigger,
                         )
                     })
-                    add(CardItem("appProxyList") {
-                        ArrowPreference(
-                            title = stringResource(R.string.settings_app_proxy_list),
-                            summary = stringResource(R.string.settings_app_proxy_list_summary),
-                            onClick = onNavigateAppProxy,
-                            holdDownState = selectedRoute is Route.AppProxy,
-                        )
-                    })
                     add(CardItem("theme") {
                         ArrowPreference(
                             title = stringResource(R.string.settings_theme_title),

@@ -349,8 +349,6 @@
     <string name="settings_app_trigger_accessibility_summary">没有 root 时可开启 Mishka 的无障碍服务代替</string>
     <string name="settings_app_trigger_list">触发列表</string>
     <string name="settings_app_trigger_list_summary">已选 %1$d 个应用：这些应用启动时开代理，全部退出后关</string>
-    <string name="settings_app_proxy_list">受代理列表</string>
-    <string name="settings_app_proxy_list_summary">分应用代理里配置哪些应用的流量走代理</string>
     <string name="app_trigger_list_title">触发列表</string>
     <string name="app_trigger_list_hint">这份名单决定「谁启动时自动开代理」，与受代理列表互不影响。这里按应用进程判断，共享同一 UID 的其他应用（例如谷歌服务）不会误触发。</string>
     <string name="app_trigger_list_show_system">显示系统应用</string>
