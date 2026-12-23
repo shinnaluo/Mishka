@@ -2,8 +2,11 @@ package top.yukonga.mishka.service
 
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
@@ -98,6 +101,21 @@ class RootTriggerService : Service() {
     private var aliveDetail = ""
     private var lastDiagWriteAt = 0L
 
+    /** 最近一次被切到前台的包（不限于名单内），以及名单应用最后一次在前台的时刻。 */
+    @Volatile
+    private var lastResumedPkg: String? = null
+    private var lastWatchedResumeAt = 0L
+
+    /** 熄屏视同离开界面：让关闭倒计时开始走，否则锁屏后代理会一直挂着。 */
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                Log.i(TAG, "screen off, foreground cleared")
+                lastResumedPkg = null
+            }
+        }
+    }
+
     private var cachedPackages: Set<String> = emptySet()
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -120,6 +138,9 @@ class RootTriggerService : Service() {
         }
         startStateObserver()
         startWatcher()
+        runCatching {
+            registerReceiver(screenReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        }.onFailure { Log.w(TAG, "screen receiver register failed: ${it.javaClass.simpleName}") }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -131,6 +152,7 @@ class RootTriggerService : Service() {
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(screenReceiver) }
         stopJob?.cancel()
         confirmJob?.cancel()
         watcherJob?.cancel()
@@ -428,8 +450,15 @@ class RootTriggerService : Service() {
         if (line.contains("am_resume_activity")) {
             val component = RESUME_EVENT.find(line)?.groupValues?.getOrNull(5) ?: return
             val pkg = component.substringBefore('/')
-            if (pkg !in watched) return
+            // 不属于名单的应用切到前台也要记下来：它标志着用户已经离开名单应用，
+            // 关闭倒计时就是从这一刻开始算的
+            lastResumedPkg = pkg
+            if (pkg !in watched) {
+                dispatchTick(emptyMap(), fromEvent = true)
+                return
+            }
             Log.i(TAG, "event: watched activity resumed, $pkg")
+            lastWatchedResumeAt = SystemClock.elapsedRealtime()
             setUserStopped(false)
             dispatchTick(setOf(pkg), fromEvent = true)
             return
@@ -553,10 +582,16 @@ class RootTriggerService : Service() {
     /** 把「谁还被算在运行、adj 多少」写进存储：关闭不生效时，只有这些数字能说明卡在哪。 */
     private fun recordAlive(adj: Map<String, Int>) {
         // 只记录扫描得到的真实 adj；事件通路那些 -1 不写，免得诊断行忽明忽暗
-        val text = adj.entries
+        val reason = when {
+            adj.values.any { it >= 0 } -> "scan"
+            fromEvent -> "event"
+            else -> "tick"
+        }
+        val text = "[" + adj.entries
             .filter { it.value >= 0 }
             .sortedBy { it.key }
-            .joinToString(" ") { "${it.key}(adj=${it.value})" }
+            .joinToString(" ") { "${it.key}(${it.value})" } +
+            "] " + reason + " fg=" + (lastResumedPkg ?: "-")
         val now = SystemClock.elapsedRealtime()
         if (text == aliveDetail && now - lastDiagWriteAt < DIAG_INTERVAL_MS) return
         aliveDetail = text
@@ -567,19 +602,29 @@ class RootTriggerService : Service() {
     @Synchronized
     private fun decide(adj: Map<String, Int>, fromEvent: Boolean) {
         val watched = watchedPackages()
-        // 两种关闭判定：
-        // - 默认（不在运行才关）：只要还有 adj < 700 的进程就算在用；
-        // - 省电模式（切出前台就关）：只有 adj < 200 的进程才算在用，
-        //   后台常驻服务（adj 200 起）不会再让代理一直挂着
-        val visibleOnly = storage.getString(StorageKeys.APP_TRIGGER_VISIBLE_ONLY, "false") == "true"
-        val limit = if (visibleOnly) VISIBLE_ADJ else IN_USE_OOM_ADJ
-        // 事件通路只有包名、没有 adj（-1）：只用来「拉起或续命」，关闭判定一律交给扫描。
-        // 否则一条后台服务启动事件就能把正在进行的关闭打断。
+        // 关闭判定：只靠 oom_score_adj 区分不出「用户真的在用」和「后台服务撑着」：
+        // 前台服务同样是 adj 200，Termux / 推送 / 下载类应用能让判定永远为“在用”。
+        // 所以关闭以「最近有没有切到前台」为主，进程存活只作为宽限期的辅助信号。
+        val closeDelaySec = storage.getString(
+            StorageKeys.APP_TRIGGER_CLOSE_DELAY_SEC,
+            DEFAULT_CLOSE_DELAY_SEC.toString(),
+        ).toIntOrNull() ?: DEFAULT_CLOSE_DELAY_SEC
+        val now = SystemClock.elapsedRealtime()
         val fromScan = adj.values.any { it >= 0 }
-        val active = when {
+        val processAlive = when {
             adj.isEmpty() -> false
             !fromScan -> true
-            else -> adj.any { (pkg, value) -> pkg in watched && value < limit }
+            else -> adj.any { (pkg, value) -> pkg in watched && value < IN_USE_OOM_ADJ }
+        }
+        val inForeground = lastResumedPkg?.let { it in watched } == true
+        if (inForeground) lastWatchedResumeAt = now
+        val idleMs = if (lastWatchedResumeAt == 0L) Long.MAX_VALUE else now - lastWatchedResumeAt
+        val active = when {
+            // 关闭倒计时关掉时，退回「进程全部退出才关」的老语义
+            closeDelaySec <= 0 -> processAlive
+            inForeground -> true
+            processAlive && idleMs < closeDelaySec * 1000L -> true
+            else -> false
         }
         val state = ProxyServiceBridge.state.value.state
 
@@ -748,6 +793,9 @@ class RootTriggerService : Service() {
 
         /** adj 低于此值算「真的在前台」：200 是 PERCEPTIBLE（可见但不可操作 / 前台服务） */
         private const val VISIBLE_ADJ = 200
+
+        /** 默认：离开名单应用 30 秒后关闭。进程存活区分不出后台服务，只能靠这条倒计时 */
+        private const val DEFAULT_CLOSE_DELAY_SEC = 30
         private const val TICK_MARKER = "T"
 
         /** am_proc_start: [User,PID,UID,Process Name,Type,Component] */

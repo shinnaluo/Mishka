@@ -359,6 +359,9 @@
     <string name="app_trigger_source_heartbeat">定時掃描</string>
     <string name="app_trigger_visible_only">切出前景即斷開</string>
     <string name="app_trigger_visible_only_summary">省電優先：應用轉入背景就關代理。預設關閉，此時要等應用進程全部退出才關</string>
+    <string name="app_trigger_close_delay">離開後自動關閉</string>
+    <string name="app_trigger_close_delay_value">離開後 %1$d 秒</string>
+    <string name="app_trigger_close_delay_off">僅在進程全部退出時</string>
     <string name="app_trigger_alive_now">目前判定在用：%1$s</string>
     <string name="app_trigger_alive_none">無</string>
     <string name="accessibility_service_label">依應用程式自動連線</string>

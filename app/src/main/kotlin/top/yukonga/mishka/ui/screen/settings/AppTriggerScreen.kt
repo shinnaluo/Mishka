@@ -50,6 +50,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -70,8 +71,11 @@ fun AppTriggerScreen(
     var apps by remember { mutableStateOf<List<TriggerApp>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var showSystemApps by remember { mutableStateOf(false) }
-    var visibleOnly by remember {
-        mutableStateOf(storage.getString(StorageKeys.APP_TRIGGER_VISIBLE_ONLY, "false") == "true")
+    // 关闭倒计时：0 表示退回「进程全部退出才关」
+    var closeDelay by remember {
+        mutableStateOf(
+            storage.getString(StorageKeys.APP_TRIGGER_CLOSE_DELAY_SEC, "30")?.toIntOrNull() ?: 30,
+        )
     }
     var selected by remember {
         mutableStateOf(storage.getStringSet(StorageKeys.APP_TRIGGER_PACKAGES, emptySet()))
@@ -200,18 +204,29 @@ fun AppTriggerScreen(
                                 onCheckedChange = { showSystemApps = it },
                             )
                         },
-                        CardItem("visible_only") {
-                            SwitchPreference(
-                                title = stringResource(R.string.app_trigger_visible_only),
-                                summary = stringResource(R.string.app_trigger_visible_only_summary),
-                                checked = visibleOnly,
-                                onCheckedChange = { checked ->
-                                    visibleOnly = checked
+                        CardItem("close_delay") {
+                            ArrowPreference(
+                                title = stringResource(R.string.app_trigger_close_delay),
+                                summary = if (closeDelay <= 0) {
+                                    stringResource(R.string.app_trigger_close_delay_off)
+                                } else {
+                                    stringResource(R.string.app_trigger_close_delay_value, closeDelay)
+                                },
+                                onClick = {
+                                    val next = when {
+                                        closeDelay <= 0 -> 10
+                                        closeDelay < 30 -> 30
+                                        closeDelay < 60 -> 60
+                                        closeDelay < 120 -> 120
+                                        else -> 0
+                                    }
+                                    closeDelay = next
                                     storage.putString(
-                                        StorageKeys.APP_TRIGGER_VISIBLE_ONLY,
-                                        if (checked) "true" else "false",
+                                        StorageKeys.APP_TRIGGER_CLOSE_DELAY_SEC,
+                                        next.toString(),
                                     )
                                 },
+                                holdDownState = closeDelay > 0,
                             )
                         },
                     ),

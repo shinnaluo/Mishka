@@ -82,6 +82,10 @@ object StorageKeys {
     // 后者用于「后台常驻服务一直撑着进程」导致始终不关的情况
     const val APP_TRIGGER_VISIBLE_ONLY = "app_trigger_visible_only"
 
+    // 离开名单应用后等多少秒自动关闭（0 = 只在进程全部退出时关）。
+    // 进程是否存活区分不出「前台服务撑着的后台进程」，所以关闭主要靠这条倒计时
+    const val APP_TRIGGER_CLOSE_DELAY_SEC = "app_trigger_close_delay_sec"
+
     // 代理页设置
     const val PROXY_NODE_SORT_OPTION = "proxy_node_sort_option"
     const val PROXY_GROUP_SHOW_ICONS = "proxy_group_show_icons"

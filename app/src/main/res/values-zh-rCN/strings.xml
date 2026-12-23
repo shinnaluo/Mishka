@@ -359,6 +359,9 @@
     <string name="app_trigger_source_heartbeat">定时扫描</string>
     <string name="app_trigger_visible_only">切出前台即断开</string>
     <string name="app_trigger_visible_only_summary">省电优先：应用转入后台就关代理。默认关闭，此时要等应用进程全部退出才关</string>
+    <string name="app_trigger_close_delay">退出后自动关闭</string>
+    <string name="app_trigger_close_delay_value">离开后 %1$d 秒</string>
+    <string name="app_trigger_close_delay_off">仅在进程全部退出时</string>
     <string name="app_trigger_alive_now">当前判定在用：%1$s</string>
     <string name="app_trigger_alive_none">无</string>
     <string name="accessibility_service_label">按应用自动连接</string>

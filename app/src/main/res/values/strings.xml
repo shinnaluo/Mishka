@@ -361,6 +361,9 @@
     <string name="app_trigger_source_heartbeat">periodic scan</string>
     <string name="app_trigger_visible_only">Disconnect when leaving foreground</string>
     <string name="app_trigger_visible_only_summary">Power-saving: proxy turns off once the app goes to background. Off by default, where it waits until every process of the app exits</string>
+    <string name="app_trigger_close_delay">Auto disconnect</string>
+    <string name="app_trigger_close_delay_value">%1$d s after leaving</string>
+    <string name="app_trigger_close_delay_off">Only when processes exit</string>
     <string name="app_trigger_alive_now">Currently counted as running: %1$s</string>
     <string name="app_trigger_alive_none">none</string>
     <string name="accessibility_service_label">Connect by App</string>
