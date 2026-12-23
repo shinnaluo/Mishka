@@ -106,12 +106,22 @@ class RootTriggerService : Service() {
     private var lastResumedPkg: String? = null
     private var lastWatchedResumeAt = 0L
 
+    /** 亮屏状态：亮屏时的进程启动可以立刻当作「用户打开了应用」，熄屏时不行（那是推送在唤醒） */
+    @Volatile
+    private var screenOn = true
+
     /** 熄屏视同离开界面：让关闭倒计时开始走，否则锁屏后代理会一直挂着。 */
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
-                Log.i(TAG, "screen off, foreground cleared")
-                lastResumedPkg = null
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    Log.i(TAG, "screen off, foreground cleared")
+                    screenOn = false
+                    lastResumedPkg = null
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    screenOn = true
+                }
             }
         }
     }
@@ -139,7 +149,12 @@ class RootTriggerService : Service() {
         startStateObserver()
         startWatcher()
         runCatching {
-            registerReceiver(screenReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+            val pm = getSystemService(POWER_SERVICE) as? android.os.PowerManager
+            screenOn = pm?.isInteractive ?: true
+            registerReceiver(screenReceiver, IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+            })
         }.onFailure { Log.w(TAG, "screen receiver register failed: ${it.javaClass.simpleName}") }
     }
 
@@ -442,8 +457,12 @@ class RootTriggerService : Service() {
             // 用户手动关掉代理后会被这些后台重启一次次重新拉起来。
             if (type == "activity") {
                 setUserStopped(false)
-                // 同样是「用户打开了应用」的证据：拉起的判定看前台信号，这条必须记下来，
-                // 否则关闭倒计时模式下会因为「没有前台记录」而拒绝启动
+            }
+            // 拉起的判定看前台信号：这条必须记下来，否则关闭倒计时模式下会因为
+            // 「没有前台记录」而拒绝启动。
+            // 亮屏时的任何进程启动都算用户打开（部分机型 events 里 Type 字段为空）；
+            // 熄屏时只认 activity 型，避免推送唤醒的 service 启动被当成前台使用。
+            if (type == "activity" || screenOn) {
                 lastResumedPkg = pkg
                 lastWatchedResumeAt = SystemClock.elapsedRealtime()
             }
@@ -774,7 +793,7 @@ class RootTriggerService : Service() {
             "exec logcat -b events -s 'am_proc_start:*' 'am_proc_died:*' 'am_resume_activity:*'"
 
         /** 兜底轮询间隔。事件流正常时它只是保命用，扫一轮约几十毫秒。 */
-        private const val HEARTBEAT_SECONDS = 5
+        private const val HEARTBEAT_SECONDS = 3
         private const val HEARTBEAT_MS = HEARTBEAT_SECONDS * 1000L
 
         /** shell 意外退出后重开的间隔，避免 su 反复失败时空转 */
