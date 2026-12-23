@@ -213,7 +213,13 @@ object NotificationHelper {
 
         val actions = quickActions(context, QUICK_ACTION_REQUEST_BASE + 2)
         val title = "$profileName • $uploadTotal↑ $downloadTotal↓"
-        val content = "$uploadSpeed↑ $downloadSpeed↓"
+        // 触发应用名拼在速率行末尾：系统模板里 setContentInfo 在 HyperOS 上不渲染，
+        // 自定义布局又会把系统动作按钮顶掉，所以只能用文字带上。
+        val content = if (triggerApp.isNullOrEmpty()) {
+            "$uploadSpeed↑ $downloadSpeed↓"
+        } else {
+            "$uploadSpeed↑ $downloadSpeed↓ · $triggerApp"
+        }
         val builder = Notification.Builder(context, CHANNEL_VPN)
             .setContentTitle(title)
             .setContentText(content)
@@ -226,11 +232,6 @@ object NotificationHelper {
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             .addAction(actions[0])
             .addAction(actions[1])
-        // 触发应用名放在系统模板的「附加信息」位上（标题行右侧，setContentInfo），
-        // 全程不碰自定义视图。原因：MIUI 上自定义布局会把系统动作按钮一起顶掉，
-        // 加 DecoratedCustomViewStyle 又会多一行头部把通知撑高，只有这条路能同时保住
-        // 「和其他通知一样高」「应用图标」「最优节点 / 换订阅两个按钮」。
-        if (!triggerApp.isNullOrEmpty()) builder.setContentInfo(triggerApp)
         return builder.build()
     }
 
