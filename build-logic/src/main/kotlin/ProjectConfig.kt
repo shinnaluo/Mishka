@@ -5,7 +5,7 @@ object ProjectConfig {
 
     /** 自用构建的版本号：与官方版签名不同、不能覆盖安装，靠版本名区分来源。 */
     const val PACKAGE_NAME = "top.yukonga.mishka"
-    const val VERSION_NAME = "1.0.1-mishka.14"
+    const val VERSION_NAME = "1.0.1-mishka.15"
 
     object Android {
         const val TARGET_SDK = 37

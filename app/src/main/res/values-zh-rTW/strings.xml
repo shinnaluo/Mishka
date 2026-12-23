@@ -436,6 +436,7 @@
     <!-- Network Settings -->
     <string name="network_settings_title">覆寫設定</string>
     <string name="settings_network_settings_summary">代理埠、允許區域網路、DNS 覆寫</string>
+    <string name="settings_allow_lan_summary">同一 Wi-Fi 或熱點下的裝置可把本機當代理（重新連線一次生效）</string>
     <string name="network_proxy_ports">代理連接埠</string>
     <string name="network_http_port">HTTP 連接埠</string>
     <string name="network_socks_port">SOCKS 連接埠</string>

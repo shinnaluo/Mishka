@@ -78,6 +78,8 @@ fun SettingsScreen(
     bootStartManager: BootStartManager? = null,
     storage: PlatformStorage? = null,
     onHideTaskCardChange: ((Boolean) -> Unit)? = null,
+    allowLan: Boolean = false,
+    onAllowLanChange: ((Boolean) -> Unit)? = null,
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     var isAutoStartEnabled by remember {
@@ -156,14 +158,13 @@ fun SettingsScreen(
             groupedCardItems(
                 keyPrefix = "settings_network",
                 items = buildList {
-                    // 网络覆写（端口 / 允许局域网 / DNS）的入口必须留着：
-                    // 首页没有别的路能到，删掉就等于把这个页面藏了
-                    add(CardItem("networkSettings") {
-                        ArrowPreference(
-                            title = stringResource(R.string.network_settings_title),
-                            summary = stringResource(R.string.settings_network_settings_summary),
-                            onClick = onNavigateNetworkSettings,
-                            holdDownState = selectedRoute is Route.NetworkSettings,
+                    // 允许局域网直连放在这里：热点共享要用它，不必为此保留整个覆写菜单
+                    add(CardItem("allowLan") {
+                        SwitchPreference(
+                            title = stringResource(R.string.network_allow_lan),
+                            summary = stringResource(R.string.settings_allow_lan_summary),
+                            checked = allowLan,
+                            onCheckedChange = { onAllowLanChange?.invoke(it) },
                         )
                     })
                     // Meta / 外部控制器两项仍不出现在列表里：默认值固化在代码中，

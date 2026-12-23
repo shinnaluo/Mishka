@@ -545,6 +545,7 @@ fun AppNavigation(
                                         settingsDetailRenderer = settingsDetailRenderer,
                                         isSettingsDualPane = isSettingsDualPane,
                                         swipeDismiss = swipeDismiss,
+                                        networkSettingsViewModel = networkSettingsViewModel,
                                     )
                                 }
                             }
@@ -703,8 +704,12 @@ private fun MainPage(
     settingsDetailRenderer: @Composable (Route, (Route) -> Unit, () -> Unit) -> Unit = { _, _, _ -> },
     isSettingsDualPane: Boolean = false,
     swipeDismiss: NavSwipeDirection? = null,
+    networkSettingsViewModel: NetworkSettingsViewModel? = null,
 ) {
     val homeUiState = homeViewModel?.uiState?.collectAsStateWithLifecycle()?.value ?: HomeUiState()
+    // 允许局域网直连设置列表：热点共享要用它，没必要为此保留整个覆写菜单
+    val networkUiState = networkSettingsViewModel?.state?.collectAsStateWithLifecycle()?.value
+    val allowLan = networkUiState?.allowLan == true
     val selectedPage = mainPagerState.selectedPage
     val interceptPagerGestures =
         themeConfig.pagerInterceptionMode == PagerInterceptionMode.CrossAxis
@@ -816,6 +821,10 @@ private fun MainPage(
                                         bootStartManager = bootStartManager,
                                         storage = storage,
                                         onHideTaskCardChange = onHideTaskCardChange,
+                                        allowLan = allowLan,
+                                        onAllowLanChange = { v ->
+                                            networkSettingsViewModel?.update { it.copy(allowLan = v) }
+                                        },
                                     )
                                 }
                             }
@@ -905,6 +914,10 @@ private fun MainPage(
                             bootStartManager = bootStartManager,
                             storage = storage,
                             onHideTaskCardChange = onHideTaskCardChange,
+                            allowLan = allowLan,
+                            onAllowLanChange = { v ->
+                                networkSettingsViewModel?.update { it.copy(allowLan = v) }
+                            },
                         )
                     }
                 }
