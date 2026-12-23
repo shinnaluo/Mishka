@@ -3,6 +3,7 @@ import java.net.URI
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.Properties
+import org.gradle.api.provider.ListProperty
 
 plugins {
     alias(libs.plugins.androidApplication)
@@ -176,10 +177,18 @@ abstract class DownloadGeoFilesTask : DefaultTask() {
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
+    /** 精简构建时要清掉的整包数据（以前下过、这次不打进包的） */
+    @get:Input
+    abstract val staleFiles: ListProperty<String>
+
     @TaskAction
     fun download() {
         val dir = outputDir.get().asFile
         dir.mkdirs()
+        staleFiles.get().forEach { name ->
+            val stale = File(dir, name)
+            if (stale.exists() && stale.delete()) logger.lifecycle("removed stale $name")
+        }
         sources.get().forEach { (downloadUrl, fileName) ->
             val target = File(dir, fileName)
             val partial = File(dir, "$fileName.part")
@@ -228,15 +237,7 @@ val downloadGeoFiles = tasks.register<DownloadGeoFilesTask>("downloadGeoFiles") 
         }
     }
     sources.set(geoSources)
-    // 精简模式下要把以前下载过的整包数据删掉，否则会继续留在 assets 里
-    doFirst {
-        if (!fullGeo) {
-            listOf("ASN.mmdb", "BundleMRS.7z").forEach { name ->
-                val stale = File(layout.projectDirectory.dir("src/main/assets").asFile, name)
-                if (stale.exists() && stale.delete()) logger.lifecycle("removed stale $name")
-            }
-        }
-    }
+    staleFiles.set(if (fullGeo) emptyList() else listOf("ASN.mmdb", "BundleMRS.7z"))
     outputDir.set(layout.projectDirectory.dir("src/main/assets"))
     // 上游 latest tag 原地更新时 URL 不变，强制每次显式调用均重新拉取
     outputs.upToDateWhen { false }
