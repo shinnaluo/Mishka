@@ -357,6 +357,10 @@
     <string name="app_trigger_last_cost">上次執行 — 開 %1$s（偵測 %2$s，來源：%3$s），關 %4$s</string>
     <string name="app_trigger_source_event">系統事件</string>
     <string name="app_trigger_source_heartbeat">定時掃描</string>
+    <string name="app_trigger_visible_only">切出前景即斷開</string>
+    <string name="app_trigger_visible_only_summary">省電優先：應用轉入背景就關代理。預設關閉，此時要等應用進程全部退出才關</string>
+    <string name="app_trigger_alive_now">目前判定在用：%1$s</string>
+    <string name="app_trigger_alive_none">無</string>
     <string name="accessibility_service_label">依應用程式自動連線</string>
     <string name="accessibility_service_description">分應用程式清單內的應用程式切到前景時自動開啟代理，清單內的應用程式全部閒置後自動關閉。需要把分應用程式模式設為「僅選取」。只讀取視窗切換，不讀取畫面內容。</string>
     <string name="settings_auto_restart">開機後自動重啟</string>

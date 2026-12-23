@@ -70,12 +70,19 @@ fun AppTriggerScreen(
     var apps by remember { mutableStateOf<List<TriggerApp>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var showSystemApps by remember { mutableStateOf(false) }
+    var visibleOnly by remember {
+        mutableStateOf(storage.getString(StorageKeys.APP_TRIGGER_VISIBLE_ONLY, "false") == "true")
+    }
     var selected by remember {
         mutableStateOf(storage.getStringSet(StorageKeys.APP_TRIGGER_PACKAGES, emptySet()))
     }
     // 上一次自动起停的耗时，直接读监听服务写下的摘要
     val lastCost = remember(storage) {
         storage.getString(StorageKeys.APP_TRIGGER_LAST_COST, "").orEmpty()
+    }
+    // 最近一拍被判「还在用」的进程：关闭不生效时，这行直接指出是谁撑住了判定
+    val aliveNow = remember(storage) {
+        storage.getString(StorageKeys.APP_TRIGGER_LAST_ALIVE, "").orEmpty()
     }
 
     LaunchedEffect(Unit) {
@@ -169,6 +176,17 @@ fun AppTriggerScreen(
                         )
                     }
                 }
+                item(key = "alive") {
+                    Text(
+                        text = stringResource(
+                            R.string.app_trigger_alive_now,
+                            aliveNow.ifEmpty { context.getString(R.string.app_trigger_alive_none) },
+                        ),
+                        fontSize = 12.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+                    )
+                }
                 groupedCardItems(
                     keyPrefix = "app_trigger_options",
                     outerTopPadding = 2.dp,
@@ -180,6 +198,20 @@ fun AppTriggerScreen(
                                 summary = stringResource(R.string.app_trigger_list_show_system_summary),
                                 checked = showSystemApps,
                                 onCheckedChange = { showSystemApps = it },
+                            )
+                        },
+                        CardItem("visible_only") {
+                            SwitchPreference(
+                                title = stringResource(R.string.app_trigger_visible_only),
+                                summary = stringResource(R.string.app_trigger_visible_only_summary),
+                                checked = visibleOnly,
+                                onCheckedChange = { checked ->
+                                    visibleOnly = checked
+                                    storage.putString(
+                                        StorageKeys.APP_TRIGGER_VISIBLE_ONLY,
+                                        if (checked) "true" else "false",
+                                    )
+                                },
                             )
                         },
                     ),

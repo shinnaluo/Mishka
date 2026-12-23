@@ -357,6 +357,10 @@
     <string name="app_trigger_last_cost">上次运行 — 开 %1$s（检测 %2$s，来源：%3$s），关 %4$s</string>
     <string name="app_trigger_source_event">系统事件</string>
     <string name="app_trigger_source_heartbeat">定时扫描</string>
+    <string name="app_trigger_visible_only">切出前台即断开</string>
+    <string name="app_trigger_visible_only_summary">省电优先：应用转入后台就关代理。默认关闭，此时要等应用进程全部退出才关</string>
+    <string name="app_trigger_alive_now">当前判定在用：%1$s</string>
+    <string name="app_trigger_alive_none">无</string>
     <string name="accessibility_service_label">按应用自动连接</string>
     <string name="accessibility_service_description">分应用名单里的应用切到前台时自动开启代理，名单内的应用全部空闲后自动关闭。需要把分应用模式设为「仅选中」。只读取窗口切换，不读取屏幕内容。</string>
     <string name="settings_auto_restart">开机后自动重启</string>

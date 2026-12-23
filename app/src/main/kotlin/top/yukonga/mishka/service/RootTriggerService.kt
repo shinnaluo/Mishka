@@ -94,6 +94,10 @@ class RootTriggerService : Service() {
     private var lastStopMs = -1L
     private var lastFromEvent = false
 
+    /** 最近一拍里仍被判「在用」的进程（包名 + 最低 adj），写进设置页诊断行。 */
+    private var aliveDetail = ""
+    private var lastDiagWriteAt = 0L
+
     private var cachedPackages: Set<String> = emptySet()
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -406,11 +410,15 @@ class RootTriggerService : Service() {
         if (line.contains("am_proc_start")) {
             // 必须用进程名判断，不能看 UID：Google 全家桶共用一个 shared uid，
             // 按 UID 判断的话任何一个谷歌组件起来都会把名单里的应用当成启动了
-            val name = START_EVENT.find(line)?.groupValues?.getOrNull(4) ?: return
+            val groups = START_EVENT.find(line)?.groupValues ?: return
+            val name = groups.getOrNull(4) ?: return
+            val type = groups.getOrNull(5)?.trim().orEmpty()
             val pkg = matchWatched(name, watched) ?: return
-            Log.i(TAG, "event: watched process started, $name")
-            // 用户主动打开了名单应用：手动关闭的封印解除，这一轮照常自动连接
-            setUserStopped(false)
+            Log.i(TAG, "event: watched process started, $name type=$type")
+            // 只有「用户真的把应用界面打开了」（activity 型启动）才解除手动关闭的封印。
+            // 常驻的 push/同步/前台服务会周期性重启进程，若按任何进程启动都解封，
+            // 用户手动关掉代理后会被这些后台重启一次次重新拉起来。
+            if (type == "activity") setUserStopped(false)
             dispatchTick(setOf(pkg), fromEvent = true)
             return
         }
@@ -447,9 +455,9 @@ class RootTriggerService : Service() {
         }
     }
 
-    /** cmdline 是按 NUL 分隔的原始字节，读出来可能带不可见字符，只保留可打印部分。 */
+    /** cmdline 是按 NUL 分隔的原始字节，读出来可能带不可见字符或命令行参数，只保留可打印的进程名部分。 */
     private fun sanitize(rawName: String): String =
-        rawName.takeWhile { it.code in 32..126 }.trim()
+        rawName.takeWhile { it.code in 32..126 }.trim().substringBefore(' ')
 
     /**
      * 死了一个进程不代表应用没了（多进程很常见），所以再确认一次。
@@ -466,11 +474,11 @@ class RootTriggerService : Service() {
     }
 
     /** 一次性扫描：只跑一轮，读到流结束就返回；卡住则超时强杀。 */
-    private suspend fun scanOnce(su: String): Set<String>? = withContext(Dispatchers.IO) {
+    private suspend fun scanOnce(su: String): Map<String, Int>? = withContext(Dispatchers.IO) {
         val packages = watchedPackages()
-        if (packages.isEmpty()) return@withContext emptySet<String>()
+        if (packages.isEmpty()) return@withContext emptyMap<String, Int>()
         val process = runCatching {
-            ProcessBuilder(su, "-c", "${scanBody()}; echo $TICK_MARKER").redirectErrorStream(true).start()
+            ProcessBuilder(su, "-c", scanBody()).redirectErrorStream(true).start()
         }.getOrNull() ?: return@withContext null
         val watchdog = launch {
             delay(SCAN_TIMEOUT_MS)
@@ -478,7 +486,14 @@ class RootTriggerService : Service() {
         }
         try {
             val text = process.inputStream.bufferedReader().readText()
-            text.lineSequence().mapNotNull { matchWatched(it, packages) }.toSet()
+            val adj = HashMap<String, Int>()
+            text.lineSequence().forEach { line ->
+                parseScanLine(line, packages)?.let { (pkg, value) ->
+                    val old = adj[pkg]
+                    if (old == null || value < old) adj[pkg] = value
+                }
+            }
+            adj
         } catch (e: Exception) {
             Log.w(TAG, "scanOnce failed: ${e.javaClass.simpleName}")
             null
@@ -489,35 +504,83 @@ class RootTriggerService : Service() {
     }
 
     /**
-     * 阻塞读心跳输出：每行一个「仍在使用中的进程名」，TICK_MARKER 表示一轮扫完。
+     * 阻塞读心跳输出：每行一个「pid|adj|进程名」，TICK_MARKER 表示一轮扫完。
      * 读到流结束（shell 被杀 / 名单被改）就返回，由外层重开。
      */
     private fun readTicks(process: Process, packages: Set<String>) {
         val reader = process.inputStream.bufferedReader()
-        val alive = HashSet<String>()
+        val adj = HashMap<String, Int>()
         while (true) {
             val line = reader.readLine() ?: return
             if (line == TICK_MARKER) {
-                dispatchTick(alive.toSet())
-                alive.clear()
+                dispatchTick(adj.toMap())
+                adj.clear()
                 if (watchedPackages() != packages) return
             } else {
-                matchWatched(line, packages)?.let { alive += it }
+                parseScanLine(line, packages)?.let { (pkg, value) ->
+                    val old = adj[pkg]
+                    // 同一个应用多个进程时取最小的 adj：有一个在前台就算在用
+                    if (old == null || value < old) adj[pkg] = value
+                }
             }
         }
     }
 
+    /** 扫描输出「pid|adj|cmdline」，cmdline 里的 NUL 已经由 read 拼成一行，匹配仍交给 Kotlin。 */
+    private fun parseScanLine(line: String, packages: Set<String>): Pair<String, Int>? {
+        val first = line.indexOf('|')
+        if (first <= 0) return null
+        val second = line.indexOf('|', first + 1)
+        if (second <= first) return null
+        val adj = line.substring(first + 1, second).trim().toIntOrNull() ?: return null
+        val pkg = matchWatched(line.substring(second + 1), packages) ?: return null
+        return pkg to adj
+    }
+
     // === 决策 ===
 
-    private fun dispatchTick(alive: Set<String>, fromEvent: Boolean = false) {
+    private fun dispatchTick(adj: Map<String, Int>, fromEvent: Boolean = false) {
+        recordAlive(adj)
         // 一拍出错绝不能把整条监听链带走：异常逸出会让自动起停彻底失效。
-        runCatching { decide(alive, fromEvent) }
+        runCatching { decide(adj, fromEvent) }
             .onFailure { Log.w(TAG, "tick failed: ${it.javaClass.simpleName}", it) }
     }
 
+    /** 事件通路只知道「谁起来了」，没有 adj：-1 表示未知，不影响判定。 */
+    private fun dispatchTick(alive: Set<String>, fromEvent: Boolean = false) =
+        dispatchTick(alive.associateWith { -1 }, fromEvent)
+
+    /** 把「谁还被算在运行、adj 多少」写进存储：关闭不生效时，只有这些数字能说明卡在哪。 */
+    private fun recordAlive(adj: Map<String, Int>) {
+        // 只记录扫描得到的真实 adj；事件通路那些 -1 不写，免得诊断行忽明忽暗
+        val text = adj.entries
+            .filter { it.value >= 0 }
+            .sortedBy { it.key }
+            .joinToString(" ") { "${it.key}(adj=${it.value})" }
+        val now = SystemClock.elapsedRealtime()
+        if (text == aliveDetail && now - lastDiagWriteAt < DIAG_INTERVAL_MS) return
+        aliveDetail = text
+        lastDiagWriteAt = now
+        runCatching { storage.putString(StorageKeys.APP_TRIGGER_LAST_ALIVE, text) }
+    }
+
     @Synchronized
-    private fun decide(alive: Set<String>, fromEvent: Boolean) {
-        val active = alive.any { it in watchedPackages() }
+    private fun decide(adj: Map<String, Int>, fromEvent: Boolean) {
+        val watched = watchedPackages()
+        // 两种关闭判定：
+        // - 默认（不在运行才关）：只要还有 adj < 700 的进程就算在用；
+        // - 省电模式（切出前台就关）：只有 adj < 200 的进程才算在用，
+        //   后台常驻服务（adj 200 起）不会再让代理一直挂着
+        val visibleOnly = storage.getString(StorageKeys.APP_TRIGGER_VISIBLE_ONLY, "false") == "true"
+        val limit = if (visibleOnly) VISIBLE_ADJ else IN_USE_OOM_ADJ
+        // 事件通路只有包名、没有 adj（-1）：只用来「拉起或续命」，关闭判定一律交给扫描。
+        // 否则一条后台服务启动事件就能把正在进行的关闭打断。
+        val fromScan = adj.values.any { it >= 0 }
+        val active = when {
+            adj.isEmpty() -> false
+            !fromScan -> true
+            else -> adj.any { (pkg, value) -> pkg in watched && value < limit }
+        }
         val state = ProxyServiceBridge.state.value.state
 
         // Stopped/Error 只可能来自用户手动断开或内核异常：此时不再自动拉起，
@@ -625,7 +688,7 @@ class RootTriggerService : Service() {
             "[ \"\$a\" -lt $IN_USE_OOM_ADJ ] 2>/dev/null || continue; " +
             "p=\${f#/proc/}; p=\${p%%/*}; " +
             "read -r c < /proc/\$p/cmdline 2>/dev/null; " +
-            "[ -n \"\$c\" ] && echo \"\$c\"; " +
+            "[ -n \"\$c\" ] && echo \"\$p|\$a|\$c\"; " +
             "done"
 
     /** 心跳脚本：先扫一轮再睡，保证启动后立刻有一次基线。 */
@@ -677,12 +740,18 @@ class RootTriggerService : Service() {
         /** 名单应用确实不在了之后，再等这么久才关代理：只要盖住「应用之间互相跳转」的空档即可 */
         private const val STOP_GRACE_MS = 800L
 
-        /** adj 低于此值算「还在使用」；700 是 PREVIOUS_APP_ADJ，900 起是 cached */
+        /** 扫描脚本中判定「仍在用」的 adj 上限：700 是 PREVIOUS_APP_ADJ，900 起是 cached */
         private const val IN_USE_OOM_ADJ = 700
+
+        /** 诊断行写盘节流：内容没变时最长这么久写一次，避免每 5 秒敲一次存储 */
+        private const val DIAG_INTERVAL_MS = 15_000L
+
+        /** adj 低于此值算「真的在前台」：200 是 PERCEPTIBLE（可见但不可操作 / 前台服务） */
+        private const val VISIBLE_ADJ = 200
         private const val TICK_MARKER = "T"
 
         /** am_proc_start: [User,PID,UID,Process Name,Type,Component] */
-        private val START_EVENT = Regex("""am_proc_start: \[(\d+),(\d+),(\d+),([^,\]]+)""")
+        private val START_EVENT = Regex("""am_proc_start: \[(\d+),(\d+),(\d+),([^,\]]+),([^,\]]+),""")
 
         /** am_proc_died: [User,PID,Process Name,OomAdj] */
         private val DIED_EVENT = Regex("""am_proc_died: \[(\d+),(\d+),([^,\]]+)""")

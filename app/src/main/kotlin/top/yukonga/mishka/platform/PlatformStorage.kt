@@ -74,6 +74,14 @@ object StorageKeys {
     // 写到设置页里给用户看：连上之后状态通知会被收掉，光靠通知看不到这些数字
     const val APP_TRIGGER_LAST_COST = "app_trigger_last_cost"
 
+    // 最近一拍仍被判「在用」的进程与它们的 oom_score_adj。
+    // 自动关闭不生效时，这串数字能直接说明是哪个应用在后台撑住了判定
+    const val APP_TRIGGER_LAST_ALIVE = "app_trigger_last_alive"
+
+    // 关闭判定：false = 名单应用进程全部消失才关（默认）；true = 只要不再处于前台就关。
+    // 后者用于「后台常驻服务一直撑着进程」导致始终不关的情况
+    const val APP_TRIGGER_VISIBLE_ONLY = "app_trigger_visible_only"
+
     // 代理页设置
     const val PROXY_NODE_SORT_OPTION = "proxy_node_sort_option"
     const val PROXY_GROUP_SHOW_ICONS = "proxy_group_show_icons"

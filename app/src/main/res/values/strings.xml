@@ -359,6 +359,10 @@
     <string name="app_trigger_last_cost">Last run — on %1$s (detect %2$s, via %3$s), off %4$s</string>
     <string name="app_trigger_source_event">system events</string>
     <string name="app_trigger_source_heartbeat">periodic scan</string>
+    <string name="app_trigger_visible_only">Disconnect when leaving foreground</string>
+    <string name="app_trigger_visible_only_summary">Power-saving: proxy turns off once the app goes to background. Off by default, where it waits until every process of the app exits</string>
+    <string name="app_trigger_alive_now">Currently counted as running: %1$s</string>
+    <string name="app_trigger_alive_none">none</string>
     <string name="accessibility_service_label">Connect by App</string>
     <string name="accessibility_service_description">Starts the proxy when an app in the per-app list comes to the foreground, and stops it once those apps go idle. Needs the per-app mode set to “Only selected”. Only window switches are observed, never screen content.</string>
     <string name="settings_auto_restart">Restart on Boot</string>
