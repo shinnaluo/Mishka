@@ -6,7 +6,9 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.drawable.Icon
+import android.widget.RemoteViews
 import top.yukonga.mishka.MainActivity
 import top.yukonga.mishka.R
 import top.yukonga.mishka.service.NotificationHelper.PROFILE_PROGRESS_ID_BASE
@@ -201,6 +203,7 @@ object NotificationHelper {
         downloadTotal: String,
         uploadSpeed: String,
         downloadSpeed: String,
+        triggerApp: String? = null,
     ): Notification {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -211,9 +214,11 @@ object NotificationHelper {
         )
 
         val actions = quickActions(context, QUICK_ACTION_REQUEST_BASE + 2)
-        return Notification.Builder(context, CHANNEL_VPN)
-            .setContentTitle("$profileName • $uploadTotal↑ $downloadTotal↓")
-            .setContentText("$uploadSpeed↑ $downloadSpeed↓")
+        val title = "$profileName • $uploadTotal↑ $downloadTotal↓"
+        val content = "$uploadSpeed↑ $downloadSpeed↓"
+        val builder = Notification.Builder(context, CHANNEL_VPN)
+            .setContentTitle(title)
+            .setContentText(content)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
@@ -223,7 +228,36 @@ object NotificationHelper {
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             .addAction(actions[0])
             .addAction(actions[1])
-            .build()
+        // 有触发应用时换成自定义两行布局：第二行右侧空出来的地方写应用名。
+        // 系统模板的右下角是时间戳（这里已 setShowWhen(false)），没有 API 能往里塞文字。
+        if (!triggerApp.isNullOrEmpty()) {
+            val contentView = triggerContentView(context, title, content, triggerApp)
+            builder.setCustomContentView(contentView)
+            builder.setCustomBigContentView(contentView)
+        }
+        return builder.build()
+    }
+
+    /** 代理通知的自定义内容视图，颜色跟随深/浅色模式，避免白底白字。 */
+    private fun triggerContentView(
+        context: Context,
+        title: String,
+        content: String,
+        triggerApp: String,
+    ): RemoteViews {
+        val night = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+        val primary = if (night) 0xF2FFFFFF.toInt() else 0xE6000000.toInt()
+        val secondary = if (night) 0xB3FFFFFF.toInt() else 0x99000000.toInt()
+        val tertiary = if (night) 0x80FFFFFF.toInt() else 0x66000000.toInt()
+        return RemoteViews(context.packageName, R.layout.notification_vpn_content).apply {
+            setTextViewText(R.id.notification_vpn_title, title)
+            setTextViewText(R.id.notification_vpn_content, content)
+            setTextViewText(R.id.notification_vpn_trigger, triggerApp)
+            setTextColor(R.id.notification_vpn_title, primary)
+            setTextColor(R.id.notification_vpn_content, secondary)
+            setTextColor(R.id.notification_vpn_trigger, tertiary)
+        }
     }
 
     fun buildWifiPolicyServiceNotification(context: Context): Notification {

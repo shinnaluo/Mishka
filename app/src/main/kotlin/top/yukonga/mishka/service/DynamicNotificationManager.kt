@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import top.yukonga.mishka.data.api.MihomoConnectionManager
+import top.yukonga.mishka.platform.AppTriggerHolder
 import top.yukonga.mishka.platform.PlatformStorage
 import top.yukonga.mishka.platform.StorageKeys
 import top.yukonga.mishka.util.FormatUtils
@@ -45,6 +46,8 @@ class DynamicNotificationManager(
                             downloadTotal = FormatUtils.formatBytes(traffic.downTotal),
                             uploadSpeed = FormatUtils.formatSpeed(traffic.up),
                             downloadSpeed = FormatUtils.formatSpeed(traffic.down),
+                            // 「按应用自动连接」当前由哪个应用撑着：显示在通知右下角
+                            triggerApp = AppTriggerHolder.label,
                         )
                         notificationManager?.notify(NotificationHelper.NOTIFICATION_ID_VPN, notification)
                     }.onFailure { Log.w(TAG, "Notify failed: $it") }

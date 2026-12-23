@@ -24,12 +24,14 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.mishka.R
+import top.yukonga.mishka.platform.AppTriggerHolder
 import top.yukonga.mishka.platform.PlatformStorage
 import top.yukonga.mishka.platform.ProxyServiceBridge
 import top.yukonga.mishka.platform.ProxyServiceController
 import top.yukonga.mishka.platform.ProxyState
 import top.yukonga.mishka.platform.StorageKeys
 import java.util.Locale
+import java.util.Random
 import java.text.SimpleDateFormat
 import java.util.Date
 
@@ -114,6 +116,23 @@ class RootTriggerService : Service() {
     private var lastResumedPkg: String? = null
     private var lastWatchedResumeAt = 0L
 
+    /**
+     * 上一拍的前台状态。只用来识别「从后台回到前台」这个上升沿：
+     * 手动关闭的封印不能被「一直待在前台的同一个应用」立刻解除，
+     * 但用户离开再回来时必须能解除，否则再进前台就再也拉不起来了。
+     */
+    private var foregroundNow = false
+
+    /** 当前让代理保持开启的触发应用（多开时随机挑一个，候选集变化才重挑）。 */
+    private var holderPkg: String? = null
+    private val labelCache = HashMap<String, String>()
+    private val random = Random()
+
+    /** 启动失败后的补试，别等下一拍心跳（最多 [START_RETRY_MAX] 次）。 */
+    private var startRetryJob: Job? = null
+    private var startRetryCount = 0
+    private var lastStartFailure = ""
+
     /** 亮屏状态：亮屏时的进程启动可以立刻当作「用户打开了应用」，熄屏时不行（那是推送在唤醒） */
     @Volatile
     private var screenOn = true
@@ -178,11 +197,13 @@ class RootTriggerService : Service() {
         runCatching { unregisterReceiver(screenReceiver) }
         stopJob?.cancel()
         confirmJob?.cancel()
+        startRetryJob?.cancel()
         watcherJob?.cancel()
         stateJob?.cancel()
         scope.cancel()
         runCatching { eventShell?.destroy() }
         runCatching { heartbeatShell?.destroy() }
+        AppTriggerHolder.clear()
         startedByTrigger = false
         super.onDestroy()
     }
@@ -296,6 +317,66 @@ class RootTriggerService : Service() {
         }
     }
 
+    /**
+     * 下发启动前把本服务升回前台。
+     *
+     * Android 12 起，后台应用调用 startForegroundService 会被系统直接拒绝
+     * （ForegroundServiceStartNotAllowedException）。代理连上后本服务会主动降级成后台，
+     * 于是「断开 → 应用切回前台 → 再连」这条路上，启动指令必然失败。先把自身升回前台，
+     * 应用就有了前台状态，拉起 VPN 服务才会被放行。
+     */
+    private fun ensureForeground() {
+        if (isForeground) return
+        if (!startAsForeground()) {
+            Log.w(TAG, "promote to foreground failed before start")
+        }
+    }
+
+    /** 启动指令失败（多数是系统一瞬间的拒绝）后 1 秒补试，最多 [START_RETRY_MAX] 次。 */
+    private fun scheduleStartRetry() {
+        if (startRetryCount >= START_RETRY_MAX) return
+        startRetryJob?.cancel()
+        startRetryJob = scope.launch {
+            delay(START_RETRY_DELAY_MS)
+            startRetryCount++
+            dispatchTick(emptyMap(), fromEvent = false)
+        }
+    }
+
+    /**
+     * 刷新「谁让代理保持开启」，供代理通知右下角显示。
+     *
+     * 多个同时在用就随机挑一个：反正目的是让用户知道自己刚才打开的是哪个应用，
+     * 候选集不变就一直沿用同一个，免得每秒在几个名字之间跳。
+     */
+    private fun updateHolder(active: Boolean, inForeground: Boolean, scannedForeground: Collection<String>) {
+        val candidates = when {
+            scannedForeground.isNotEmpty() -> scannedForeground.toList()
+            inForeground -> lastResumedPkg?.let { listOf(it) } ?: emptyList()
+            else -> emptyList()
+        }
+        if (!active || candidates.isEmpty()) {
+            holderPkg = null
+            if (AppTriggerHolder.label != null) AppTriggerHolder.clear()
+            return
+        }
+        val current = holderPkg
+        if (current == null || current !in candidates) {
+            holderPkg = candidates[random.nextInt(candidates.size)]
+        }
+        val pkg = holderPkg ?: return
+        val label = appLabel(pkg)
+        if (AppTriggerHolder.packageName != pkg || AppTriggerHolder.label != label) {
+            AppTriggerHolder.set(pkg, label)
+        }
+    }
+
+    private fun appLabel(pkg: String): String = labelCache.getOrPut(pkg) {
+        runCatching {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+        }.getOrDefault(pkg.substringAfterLast('.'))
+    }
+
     private fun refreshNotification() {
         if (!isForeground) return
         runCatching {
@@ -343,6 +424,7 @@ class RootTriggerService : Service() {
         setOwned(false)
         setUserStopped(false)
         setBootReceiverEnabled(false)
+        AppTriggerHolder.clear()
         stopSelf()
     }
 
@@ -481,8 +563,7 @@ class RootTriggerService : Service() {
         // 已经在内存里（cached）的应用被切回前台时不会产生进程创建事件，
         // 只有 Activity 的 resume 事件，所以这一条必须一起订阅。
         if (line.contains("am_resume_activity")) {
-            val component = RESUME_EVENT.find(line)?.groupValues?.getOrNull(5) ?: return
-            val pkg = component.substringBefore('/')
+            val pkg = parseResumedPackage(line) ?: return
             // 不属于名单的应用切到前台也要记下来：它标志着用户已经离开名单应用，
             // 关闭倒计时就是从这一刻开始算的
             lastResumedPkg = pkg
@@ -504,6 +585,21 @@ class RootTriggerService : Service() {
                 scheduleDeathConfirm()
             }
         }
+    }
+
+    /**
+     * 从 am_resume_activity 的原始行里取被切到前台的包名。
+     *
+     * 标准字段是 [User,ActivityRecordId,Token,TaskId,Component]，但字段个数能被厂商 ROM 改；
+     * 正则对不上时退回到「行里第一个 pkg/Activity 形状的片段」。这条信号一丢，应用切回前台
+     * 就不会自动连（进程还在内存，不会再有进程创建事件），所以宁可宽一点也不放过。
+     */
+    private fun parseResumedPackage(line: String): String? {
+        RESUME_EVENT.find(line)?.groupValues?.getOrNull(5)
+            ?.substringBefore('/')
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { return it }
+        return COMPONENT_TOKEN.find(line)?.groupValues?.getOrNull(1)
     }
 
     /** 进程名可能是 pkg 或 pkg:子进程名，统一还原成包名；不在名单里返回 null。 */
@@ -647,7 +743,10 @@ class RootTriggerService : Service() {
         }
         // 前台信号有两个来源：resume 事件（快）+ 扫描到的 adj < 200 进程（兜底，
         // adj 100 才是真正的前台界面，前台服务是 200，不会误判成「在用」）
-        val scannedForeground = adj.any { (pkg, value) -> pkg in watched && value >= 0 && value < VISIBLE_ADJ }
+        val scannedForegroundPkgs = adj.filter { (pkg, value) ->
+            pkg in watched && value >= 0 && value < VISIBLE_ADJ
+        }.keys
+        val scannedForeground = scannedForegroundPkgs.isNotEmpty()
         val inForeground = when {
             scannedForeground -> true
             // 有扫描数据时以扫描为准：事件可能丢，若一直沿用旧的 resume 记录会永远不关
@@ -655,6 +754,11 @@ class RootTriggerService : Service() {
             else -> lastResumedPkg?.let { it in watched } == true
         }
         if (inForeground) lastWatchedResumeAt = now
+        // 手动关闭的封印只在「从后台回到前台」这一刻解除：一直待在前台的同一个应用不算
+        // （否则用户手动关掉会被下一拍心跳立刻又拉起来）。事件丢的时候，这一条就是唯一
+        // 能让应用切回前台重新连上的通路
+        if (inForeground && !foregroundNow) setUserStopped(false)
+        foregroundNow = inForeground
         val idleMs = if (lastWatchedResumeAt == 0L) Long.MAX_VALUE else now - lastWatchedResumeAt
         val active = when {
             // 关闭倒计时关掉时，退回「进程全部退出才关」的老语义
@@ -664,6 +768,7 @@ class RootTriggerService : Service() {
             else -> false
         }
         val state = ProxyServiceBridge.state.value.state
+        updateHolder(active, inForeground, scannedForegroundPkgs)
         logDecision(
             active = active,
             state = state,
@@ -672,6 +777,7 @@ class RootTriggerService : Service() {
             idleMs = idleMs,
             closeDelaySec = closeDelaySec,
             fromScan = fromScan,
+            permissionOk = runCatching { controller.hasVpnPermission() }.getOrDefault(true),
         )
 
         // Stopped/Error 只可能来自用户手动断开或内核异常：此时不再自动拉起，
@@ -705,13 +811,33 @@ class RootTriggerService : Service() {
             if (now - lastStartAttemptAt < START_COOLDOWN_MS) return
             lastStartAttemptAt = now
             startIssuedAt = now
-            val started = runCatching { controller.start() }.getOrDefault(false)
-            if (started) {
-                setOwned(true)
-            } else {
-                Log.w(TAG, "controller.start() returned false")
-                startIssuedAt = 0L
-                detectedAt = 0L
+            // 先把监听服务自己升回前台再下发启动：Android 12 起后台应用不许拉起前台服务，
+            // 代理断开后本服务已降级成后台服务，此时 startForegroundService 会被系统拒绝，
+            // 表现就是「第一次能连，断开后再进应用就再也不连」
+            ensureForeground()
+            val result = runCatching { controller.start() }
+            val failure = result.exceptionOrNull()
+            when {
+                failure != null -> {
+                    lastStartFailure = failure.javaClass.simpleName
+                    Log.w(TAG, "start failed: ${failure.javaClass.simpleName}", failure)
+                    startIssuedAt = 0L
+                    detectedAt = 0L
+                    scheduleStartRetry()
+                }
+
+                result.getOrNull() == true -> {
+                    startRetryCount = 0
+                    lastStartFailure = ""
+                    setOwned(true)
+                }
+
+                // 返回 false：订阅无效或没有 VPN 授权，controller 已经提示过，重试没有意义
+                else -> {
+                    lastStartFailure = "rejected"
+                    startIssuedAt = 0L
+                    detectedAt = 0L
+                }
             }
             return
         }
@@ -744,6 +870,7 @@ class RootTriggerService : Service() {
         idleMs: Long,
         closeDelaySec: Int,
         fromScan: Boolean,
+        permissionOk: Boolean,
     ) {
         val now = SystemClock.elapsedRealtime()
         val changed = active != lastLoggedActive || state != lastLoggedState
@@ -761,6 +888,9 @@ class RootTriggerService : Service() {
             append(" src=").append(if (fromScan) "scan" else "event")
             append(" state=").append(state.name.lowercase())
             append(" owned=").append(startedByTrigger)
+            append(" perm=").append(permissionOk)
+            append(" fgs=").append(isForeground)
+            if (lastStartFailure.isNotEmpty()) append(" fail=").append(lastStartFailure)
             append(" userStop=").append(userStopped)
             append(" -> ").append(if (active) "on" else "off")
         }
@@ -870,6 +1000,10 @@ class RootTriggerService : Service() {
         /** 发出一次启动后，这段时间内不再重复下发，等状态落到 Starting */
         private const val START_COOLDOWN_MS = 3_000L
 
+        /** 启动被系统一瞬间拒绝时的补试间隔与次数 */
+        private const val START_RETRY_DELAY_MS = 1_000L
+        private const val START_RETRY_MAX = 3
+
         /** 进程死亡事件的去抖：多进程应用往往连着挂几个，合并成一次确认 */
         private const val CONFIRM_DEBOUNCE_MS = 100L
 
@@ -907,5 +1041,8 @@ class RootTriggerService : Service() {
 
         /** am_resume_activity: [User,ActivityRecordId,Token,TaskId,Component] */
         private val RESUME_EVENT = Regex("""am_resume_activity: \[(\d+),(\d+),(\d+),(\d+),([^,\]]+)""")
+
+        /** 兜底：行内任意「包名/Activity」形状的片段，用于字段结构被改过的 resume 事件 */
+        private val COMPONENT_TOKEN = Regex("""([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)/[A-Za-z0-9_.$]+""")
     }
 }
