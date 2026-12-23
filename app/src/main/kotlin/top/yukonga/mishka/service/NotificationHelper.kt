@@ -6,11 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.res.Configuration
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.drawable.Icon
-import android.widget.RemoteViews
 import top.yukonga.mishka.MainActivity
 import top.yukonga.mishka.R
 import top.yukonga.mishka.service.NotificationHelper.PROFILE_PROGRESS_ID_BASE
@@ -230,86 +226,13 @@ object NotificationHelper {
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             .addAction(actions[0])
             .addAction(actions[1])
-        // 有触发应用时换成自定义布局：右下角要写应用名，系统模板里没有能放的位置。
-        // 刻意不用 DecoratedCustomViewStyle —— 它会在模板上再加一行头部，通知比别的通知更高；
-        // 这里自己画图标，两行文字的行高按系统模板对齐，收起态高度和普通通知一致。
-        if (!triggerApp.isNullOrEmpty()) {
-            builder.setCustomContentView(
-                triggerContentView(context, title, content, triggerApp, expanded = false),
-            )
-            builder.setCustomBigContentView(
-                triggerContentView(context, title, content, triggerApp, expanded = true),
-            )
-        }
+        // 触发应用名放在系统模板的「附加信息」位上（标题行右侧，setContentInfo），
+        // 全程不碰自定义视图。原因：MIUI 上自定义布局会把系统动作按钮一起顶掉，
+        // 加 DecoratedCustomViewStyle 又会多一行头部把通知撑高，只有这条路能同时保住
+        // 「和其他通知一样高」「应用图标」「最优节点 / 换订阅两个按钮」。
+        if (!triggerApp.isNullOrEmpty()) builder.setContentInfo(triggerApp)
         return builder.build()
     }
-
-    /**
-     * 触发应用存在时的通知内容视图。
-     *
-     * 自定义 [expanded] 视图会把系统模板整块换掉，动作按钮（最快节点 / 下一个订阅）随之消失，
-     * 所以在展开态布局里自己画了这两个按钮，点击走和通知动作同一个广播。
-     */
-    private fun triggerContentView(
-        context: Context,
-        title: String,
-        content: String,
-        triggerApp: String,
-        expanded: Boolean,
-    ): RemoteViews {
-        val night = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                Configuration.UI_MODE_NIGHT_YES
-        val primary = if (night) 0xF2FFFFFF.toInt() else 0xE6000000.toInt()
-        val secondary = if (night) 0xB3FFFFFF.toInt() else 0x99000000.toInt()
-        val tertiary = if (night) 0x80FFFFFF.toInt() else 0x66000000.toInt()
-
-        val layout = if (expanded) R.layout.notification_vpn_expanded else R.layout.notification_vpn_content
-        val iconId = if (expanded) R.id.notification_vpn_icon_big else R.id.notification_vpn_icon
-        val titleId = if (expanded) R.id.notification_vpn_title_big else R.id.notification_vpn_title
-        val contentId = if (expanded) R.id.notification_vpn_content_big else R.id.notification_vpn_content
-        val triggerId = if (expanded) R.id.notification_vpn_trigger_big else R.id.notification_vpn_trigger
-
-        return RemoteViews(context.packageName, layout).apply {
-            setTextViewText(titleId, title)
-            setTextViewText(contentId, content)
-            setTextViewText(triggerId, triggerApp)
-            setTextColor(titleId, primary)
-            setTextColor(contentId, secondary)
-            setTextColor(triggerId, tertiary)
-            // 自适应图标直接塞 Icon 有不渲染的情况，先画成位图最稳
-            appIconBitmap(context, 24)?.let { setImageViewBitmap(iconId, it) }
-            if (expanded) {
-                setOnClickPendingIntent(
-                    R.id.notification_vpn_action_fastest,
-                    quickActionIntent(context, QuickActionReceiver.ACTION_FASTEST_NODE, 0),
-                )
-                setOnClickPendingIntent(
-                    R.id.notification_vpn_action_next,
-                    quickActionIntent(context, QuickActionReceiver.ACTION_NEXT_SUBSCRIPTION, 1),
-                )
-            }
-        }
-    }
-
-    /** 单个快捷动作的广播：布局里的自绘按钮和系统动作共用同一套接收器。 */
-    private fun quickActionIntent(context: Context, action: String, offset: Int): PendingIntent =
-        PendingIntent.getBroadcast(
-            context,
-            QUICK_ACTION_REQUEST_BASE + 2 + offset,
-            Intent(context, QuickActionReceiver::class.java).setAction(action),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-    /** 把应用图标画成指定 dp 大小的位图，供自定义通知布局使用。 */
-    private fun appIconBitmap(context: Context, sizeDp: Int): Bitmap? = runCatching {
-        val icon = context.packageManager.getApplicationIcon(context.packageName)
-        val size = (sizeDp * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
-        Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).also { bitmap ->
-            val canvas = Canvas(bitmap)
-            icon.setBounds(0, 0, size, size)
-            icon.draw(canvas)
-        }
-    }.getOrNull()
 
     fun buildWifiPolicyServiceNotification(context: Context): Notification {
         val intent = Intent(context, MainActivity::class.java).apply {
