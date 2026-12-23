@@ -354,6 +354,9 @@
     <string name="app_trigger_list_show_system">顯示系統應用</string>
     <string name="app_trigger_list_show_system_summary">預設隱藏系統應用，需要時再打開</string>
     <string name="app_trigger_list_selected">已選 %1$d 個</string>
+    <string name="app_trigger_last_cost">上次執行 — 開 %1$s（偵測 %2$s，來源：%3$s），關 %4$s</string>
+    <string name="app_trigger_source_event">系統事件</string>
+    <string name="app_trigger_source_heartbeat">定時掃描</string>
     <string name="accessibility_service_label">依應用程式自動連線</string>
     <string name="accessibility_service_description">分應用程式清單內的應用程式切到前景時自動開啟代理，清單內的應用程式全部閒置後自動關閉。需要把分應用程式模式設為「僅選取」。只讀取視窗切換，不讀取畫面內容。</string>
     <string name="settings_auto_restart">開機後自動重啟</string>

@@ -70,6 +70,10 @@ object StorageKeys {
     // 等名单应用全部退出、或用户重新打开某个名单应用时才清掉
     const val APP_TRIGGER_USER_STOP = "app_trigger_user_stop"
 
+    // 上一次自动起停的耗时摘要（形如「开 检测 0.3s 起核 2.1s · 关 1.4s」），
+    // 写到设置页里给用户看：连上之后状态通知会被收掉，光靠通知看不到这些数字
+    const val APP_TRIGGER_LAST_COST = "app_trigger_last_cost"
+
     // 代理页设置
     const val PROXY_NODE_SORT_OPTION = "proxy_node_sort_option"
     const val PROXY_GROUP_SHOW_ICONS = "proxy_group_show_icons"

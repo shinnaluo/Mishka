@@ -1,5 +1,6 @@
 package top.yukonga.mishka.ui.screen.settings
 
+import android.content.Context
 import android.content.pm.ApplicationInfo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -72,6 +73,10 @@ fun AppTriggerScreen(
     var selected by remember {
         mutableStateOf(storage.getStringSet(StorageKeys.APP_TRIGGER_PACKAGES, emptySet()))
     }
+    // 上一次自动起停的耗时，直接读监听服务写下的摘要
+    val lastCost = remember(storage) {
+        storage.getString(StorageKeys.APP_TRIGGER_LAST_COST, "").orEmpty()
+    }
 
     LaunchedEffect(Unit) {
         // 枚举失败也要让页面正常显示（列表为空即可），不能把整个应用带走
@@ -95,6 +100,17 @@ fun AppTriggerScreen(
             }
         }.getOrDefault(emptyList())
         isLoading = false
+        // 名单里可能残留已卸载应用的包名（老版本从受代理名单迁移过来的还带过重复项），
+        // 这些条目在页面上根本显示不出来，会让「已选 N 个」和实际勾选对不上，顺手清掉
+        val installed = apps.mapTo(HashSet()) { it.packageName }
+        val cleaned = storage.getStringSet(StorageKeys.APP_TRIGGER_PACKAGES, emptySet())
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it in installed }
+            .toSet()
+        if (cleaned != selected) {
+            selected = cleaned
+            storage.putStringSet(StorageKeys.APP_TRIGGER_PACKAGES, cleaned)
+        }
     }
 
     fun toggle(packageName: String) {
@@ -141,6 +157,17 @@ fun AppTriggerScreen(
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                     )
+                }
+                if (lastCost.isNotEmpty()) {
+                    // 连上之后状态通知会被收掉，耗时数字只有在这里才看得到
+                    item(key = "cost") {
+                        Text(
+                            text = lastCost,
+                            fontSize = 12.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+                        )
+                    }
                 }
                 groupedCardItems(
                     keyPrefix = "app_trigger_options",
@@ -208,3 +235,20 @@ private data class TriggerApp(
     val appName: String,
     val isSystemApp: Boolean,
 )
+
+/**
+ * 数一遍触发名单里真正还装着的应用，并把已卸载、重复、带空白的残留从存储里清掉。
+ * 设置页和名单页共用，保证「已选 N 个」和实际能勾上的条目一致。
+ */
+internal fun readInstalledTriggerCount(context: Context, storage: PlatformStorage): Int {
+    val stored = storage.getStringSet(StorageKeys.APP_TRIGGER_PACKAGES, emptySet())
+    if (stored.isEmpty()) return 0
+    val pm = context.packageManager
+    val kept = stored.asSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .filter { runCatching { pm.getApplicationInfo(it, 0) }.isSuccess }
+        .toSet()
+    if (kept != stored) storage.putStringSet(StorageKeys.APP_TRIGGER_PACKAGES, kept)
+    return kept.size
+}

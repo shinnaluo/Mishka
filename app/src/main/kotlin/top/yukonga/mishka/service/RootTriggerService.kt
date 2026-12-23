@@ -37,7 +37,7 @@ import java.util.Locale
  *    AMS 在进程创建与死亡时各写一条结构化事件，所以「名单应用起来了」和「名单应用死透了」
  *    都是系统主动通知；静默期 CPU 完全不醒，比定时扫进程表省一到两个量级。
  * 2. **心跳**（兜底）：每 HEARTBEAT_MS 扫一次进程表。厂商 ROM 可能裁剪日志缓冲区或丢事件，
- *    靠这一拍保证「事件全丢」时功能仍然成立，只是慢十来秒。
+ *    靠这一拍保证「事件全丢」时功能仍然成立，最坏情况多等半拍。
  *
  * 判定语义没变：名单内 UID 只要还有 oom_score_adj 低于 IN_USE_OOM_ADJ 的进程就算「在用」，
  * 进程全部消失才关代理。所以后台放歌、跑下载不会被误关，退回桌面也不会立刻断。
@@ -84,6 +84,15 @@ class RootTriggerService : Service() {
 
     /** 上一次发启动指令的时刻，防止一拍没落定就连发好几次。 */
     private var lastStartAttemptAt = 0L
+
+    /** 发出停止指令的时刻，用来算关闭耗时。 */
+    private var stopIssuedAt = 0L
+
+    /** 最近一次启动的耗时明细（毫秒）与触发来源，拼进设置页的诊断行。 */
+    private var lastDetectMs = -1L
+    private var lastCoreMs = -1L
+    private var lastStopMs = -1L
+    private var lastFromEvent = false
 
     private var cachedPackages: Set<String> = emptySet()
 
@@ -146,6 +155,7 @@ class RootTriggerService : Service() {
                     }
 
                     ProxyState.Stopped, ProxyState.Error -> {
+                        recordStopCost()
                         // 只处理「从运行中掉下来」这件事：服务刚起来时状态本来就是 Stopped，
                         // 把那次当成用户手动关闭的话，第一次自动连接就再也起不来了
                         if (previous == ProxyState.Running || previous == ProxyState.Stopping) {
@@ -169,16 +179,44 @@ class RootTriggerService : Service() {
     private fun recordStartCost() {
         if (startIssuedAt <= 0L) return
         val now = SystemClock.elapsedRealtime()
-        val core = now - startIssuedAt
-        val detect = if (detectedAt in 1 until startIssuedAt) startIssuedAt - detectedAt else 0L
+        lastCoreMs = now - startIssuedAt
+        lastDetectMs = if (detectedAt in 1 until startIssuedAt) startIssuedAt - detectedAt else 0L
         lastDetail = getString(
             R.string.notification_app_trigger_last_start,
-            formatSeconds(detect),
-            formatSeconds(core),
+            formatSeconds(lastDetectMs),
+            formatSeconds(lastCoreMs),
         )
-        Log.i(TAG, "trigger start: detect=${detect}ms core=${core}ms")
+        Log.i(TAG, "trigger start: detect=${lastDetectMs}ms core=${lastCoreMs}ms event=$lastFromEvent")
         detectedAt = 0L
         startIssuedAt = 0L
+        persistCost()
+    }
+
+    /** 关闭耗时：从我下发 stop 的那一刻算到状态落到 Stopped，含 VPN 拆除。 */
+    private fun recordStopCost() {
+        if (stopIssuedAt <= 0L) return
+        lastStopMs = SystemClock.elapsedRealtime() - stopIssuedAt
+        Log.i(TAG, "trigger stop: total=${lastStopMs}ms")
+        stopIssuedAt = 0L
+        persistCost()
+    }
+
+    /** 把耗时摘要写到存储，设置页/名单页直接读，不必依赖那条会被收掉的通知。 */
+    private fun persistCost() {
+        val event = getString(R.string.app_trigger_source_event)
+        val heartbeat = getString(R.string.app_trigger_source_heartbeat)
+        runCatching {
+            storage.putString(
+                StorageKeys.APP_TRIGGER_LAST_COST,
+                getString(
+                    R.string.app_trigger_last_cost,
+                    if (lastCoreMs < 0) "-" else formatSeconds(lastDetectMs + lastCoreMs),
+                    if (lastCoreMs < 0) "-" else formatSeconds(lastDetectMs),
+                    if (lastFromEvent) event else heartbeat,
+                    if (lastStopMs < 0) "-" else formatSeconds(lastStopMs),
+                ),
+            )
+        }
     }
 
     private fun formatSeconds(ms: Long): String =
@@ -327,7 +365,7 @@ class RootTriggerService : Service() {
         }
     }
 
-    /** 兜底通路：低频扫一遍进程表。事件全丢时功能仍然成立，只是慢十来秒。 */
+    /** 兜底通路：低频扫一遍进程表。事件全丢时功能仍然成立，只是最多慢半拍。 */
     private suspend fun runHeartbeat(su: String) {
         while (currentCoroutineContext().isActive) {
             if (!enabled()) {
@@ -373,7 +411,7 @@ class RootTriggerService : Service() {
             Log.i(TAG, "event: watched process started, $name")
             // 用户主动打开了名单应用：手动关闭的封印解除，这一轮照常自动连接
             setUserStopped(false)
-            dispatchTick(setOf(pkg))
+            dispatchTick(setOf(pkg), fromEvent = true)
             return
         }
 
@@ -385,7 +423,7 @@ class RootTriggerService : Service() {
             if (pkg !in watched) return
             Log.i(TAG, "event: watched activity resumed, $pkg")
             setUserStopped(false)
-            dispatchTick(setOf(pkg))
+            dispatchTick(setOf(pkg), fromEvent = true)
             return
         }
 
@@ -423,7 +461,7 @@ class RootTriggerService : Service() {
             delay(CONFIRM_DEBOUNCE_MS)
             val su = RootProbe.suPath() ?: return@launch
             val alive = scanOnce(su) ?: return@launch
-            dispatchTick(alive)
+            dispatchTick(alive, fromEvent = true)
         }
     }
 
@@ -471,14 +509,14 @@ class RootTriggerService : Service() {
 
     // === 决策 ===
 
-    private fun dispatchTick(alive: Set<String>) {
+    private fun dispatchTick(alive: Set<String>, fromEvent: Boolean = false) {
         // 一拍出错绝不能把整条监听链带走：异常逸出会让自动起停彻底失效。
-        runCatching { decide(alive) }
+        runCatching { decide(alive, fromEvent) }
             .onFailure { Log.w(TAG, "tick failed: ${it.javaClass.simpleName}", it) }
     }
 
     @Synchronized
-    private fun decide(alive: Set<String>) {
+    private fun decide(alive: Set<String>, fromEvent: Boolean) {
         val active = alive.any { it in watchedPackages() }
         val state = ProxyServiceBridge.state.value.state
 
@@ -505,7 +543,10 @@ class RootTriggerService : Service() {
                 return
             }
             val now = SystemClock.elapsedRealtime()
-            if (detectedAt == 0L) detectedAt = now
+            if (detectedAt == 0L) {
+                detectedAt = now
+                lastFromEvent = fromEvent
+            }
             // 上一拍刚发过、内核还在起：别连发，否则会撞上正在进行的启动协程
             if (now - lastStartAttemptAt < START_COOLDOWN_MS) return
             lastStartAttemptAt = now
@@ -529,6 +570,7 @@ class RootTriggerService : Service() {
             delay(STOP_GRACE_MS)
             if (ProxyServiceBridge.state.value.state == ProxyState.Running && startedByTrigger) {
                 stopRequestedByUs = true
+                stopIssuedAt = SystemClock.elapsedRealtime()
                 controller.stop()
                 setOwned(false)
             }
@@ -614,7 +656,7 @@ class RootTriggerService : Service() {
             "exec logcat -b events -s 'am_proc_start:*' 'am_proc_died:*' 'am_resume_activity:*'"
 
         /** 兜底轮询间隔。事件流正常时它只是保命用，扫一轮约几十毫秒。 */
-        private const val HEARTBEAT_SECONDS = 10
+        private const val HEARTBEAT_SECONDS = 5
         private const val HEARTBEAT_MS = HEARTBEAT_SECONDS * 1000L
 
         /** shell 意外退出后重开的间隔，避免 su 反复失败时空转 */
@@ -624,7 +666,7 @@ class RootTriggerService : Service() {
         private const val START_COOLDOWN_MS = 3_000L
 
         /** 进程死亡事件的去抖：多进程应用往往连着挂几个，合并成一次确认 */
-        private const val CONFIRM_DEBOUNCE_MS = 200L
+        private const val CONFIRM_DEBOUNCE_MS = 100L
 
         /** 一次性扫描的硬超时，避免 su 卡死后确认流程一直挂着 */
         private const val SCAN_TIMEOUT_MS = 3_000L
@@ -633,7 +675,7 @@ class RootTriggerService : Service() {
         private const val PROBE_RETRY_MS = 15_000L
 
         /** 名单应用确实不在了之后，再等这么久才关代理：只要盖住「应用之间互相跳转」的空档即可 */
-        private const val STOP_GRACE_MS = 1_200L
+        private const val STOP_GRACE_MS = 800L
 
         /** adj 低于此值算「还在使用」；700 是 PREVIOUS_APP_ADJ，900 起是 cached */
         private const val IN_USE_OOM_ADJ = 700

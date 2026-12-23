@@ -356,6 +356,9 @@
     <string name="app_trigger_list_show_system">Show system apps</string>
     <string name="app_trigger_list_show_system_summary">System apps are hidden by default</string>
     <string name="app_trigger_list_selected">%1$d selected</string>
+    <string name="app_trigger_last_cost">Last run — on %1$s (detect %2$s, via %3$s), off %4$s</string>
+    <string name="app_trigger_source_event">system events</string>
+    <string name="app_trigger_source_heartbeat">periodic scan</string>
     <string name="accessibility_service_label">Connect by App</string>
     <string name="accessibility_service_description">Starts the proxy when an app in the per-app list comes to the foreground, and stops it once those apps go idle. Needs the per-app mode set to “Only selected”. Only window switches are observed, never screen content.</string>
     <string name="settings_auto_restart">Restart on Boot</string>

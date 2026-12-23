@@ -29,7 +29,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.mishka.BuildConfig
 import top.yukonga.mishka.R
 import top.yukonga.mishka.platform.BootStartManager
@@ -100,15 +102,20 @@ fun SettingsScreen(
         mutableStateOf(storage?.getString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false") == "true")
     }
     var rootChecking by remember { mutableStateOf(false) }
-    // 触发名单数量：从选择页返回时刷新，让用户不用点进去就能确认选了几个
-    var triggerCount by remember {
-        mutableStateOf(storage?.getStringSet(StorageKeys.APP_TRIGGER_PACKAGES, emptySet())?.size ?: 0)
-    }
+    // 触发名单数量：只算「确实还装着的应用」，名单里已卸载的残留包名不算，
+    // 否则这里显示的数字会和名单页里能看到的勾选对不上
+    var triggerCount by remember { mutableStateOf(0) }
+    val triggerCountScope = rememberCoroutineScope()
+    val triggerCountContext = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, storage) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                triggerCount = storage?.getStringSet(StorageKeys.APP_TRIGGER_PACKAGES, emptySet())?.size ?: 0
+            if (event == Lifecycle.Event.ON_RESUME && storage != null) {
+                triggerCountScope.launch {
+                    triggerCount = withContext(Dispatchers.IO) {
+                        readInstalledTriggerCount(triggerCountContext, storage)
+                    }
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
