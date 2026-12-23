@@ -440,7 +440,13 @@ class RootTriggerService : Service() {
             // 只有「用户真的把应用界面打开了」（activity 型启动）才解除手动关闭的封印。
             // 常驻的 push/同步/前台服务会周期性重启进程，若按任何进程启动都解封，
             // 用户手动关掉代理后会被这些后台重启一次次重新拉起来。
-            if (type == "activity") setUserStopped(false)
+            if (type == "activity") {
+                setUserStopped(false)
+                // 同样是「用户打开了应用」的证据：拉起的判定看前台信号，这条必须记下来，
+                // 否则关闭倒计时模式下会因为「没有前台记录」而拒绝启动
+                lastResumedPkg = pkg
+                lastWatchedResumeAt = SystemClock.elapsedRealtime()
+            }
             dispatchTick(setOf(pkg), fromEvent = true)
             return
         }
@@ -612,7 +618,15 @@ class RootTriggerService : Service() {
             !fromScan -> true
             else -> adj.any { (pkg, value) -> pkg in watched && value < IN_USE_OOM_ADJ }
         }
-        val inForeground = lastResumedPkg?.let { it in watched } == true
+        // 前台信号有两个来源：resume 事件（快）+ 扫描到的 adj < 200 进程（兜底，
+        // adj 100 才是真正的前台界面，前台服务是 200，不会误判成「在用」）
+        val scannedForeground = adj.any { (pkg, value) -> pkg in watched && value >= 0 && value < VISIBLE_ADJ }
+        val inForeground = when {
+            scannedForeground -> true
+            // 有扫描数据时以扫描为准：事件可能丢，若一直沿用旧的 resume 记录会永远不关
+            fromScan -> false
+            else -> lastResumedPkg?.let { it in watched } == true
+        }
         if (inForeground) lastWatchedResumeAt = now
         val idleMs = if (lastWatchedResumeAt == 0L) Long.MAX_VALUE else now - lastWatchedResumeAt
         val active = when {
