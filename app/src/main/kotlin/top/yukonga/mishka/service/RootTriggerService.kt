@@ -582,11 +582,7 @@ class RootTriggerService : Service() {
     /** 把「谁还被算在运行、adj 多少」写进存储：关闭不生效时，只有这些数字能说明卡在哪。 */
     private fun recordAlive(adj: Map<String, Int>) {
         // 只记录扫描得到的真实 adj；事件通路那些 -1 不写，免得诊断行忽明忽暗
-        val reason = when {
-            adj.values.any { it >= 0 } -> "scan"
-            fromEvent -> "event"
-            else -> "tick"
-        }
+        val reason = if (adj.values.any { it >= 0 }) "scan" else "event"
         val text = "[" + adj.entries
             .filter { it.value >= 0 }
             .sortedBy { it.key }
