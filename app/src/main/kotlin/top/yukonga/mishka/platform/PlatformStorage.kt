@@ -66,6 +66,10 @@ object StorageKeys {
     // 服务被系统回收后 START_STICKY 重建时内存状态全丢，不落盘就再也不会去关它
     const val APP_TRIGGER_OWNED = "app_trigger_owned"
 
+    // 用户手动断开过的标记：只要名单应用还在跑就不要再自动拉起，
+    // 等名单应用全部退出、或用户重新打开某个名单应用时才清掉
+    const val APP_TRIGGER_USER_STOP = "app_trigger_user_stop"
+
     // 代理页设置
     const val PROXY_NODE_SORT_OPTION = "proxy_node_sort_option"
     const val PROXY_GROUP_SHOW_ICONS = "proxy_group_show_icons"

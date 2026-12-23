@@ -64,6 +64,12 @@ class RootTriggerService : Service() {
     private var startedByTrigger = false
     private var needsVpnNotified = false
 
+    /** 这次 Stopped 是我们自己发起的，别误判成用户手动关闭。 */
+    private var stopRequestedByUs = false
+
+    /** 用户手动关过：名单应用还在跑就不要自动拉起，等他重新打开某个名单应用。 */
+    private var userStopped = false
+
     /** 当前是否处于前台服务状态。代理跑起来后会主动降级，把状态通知收掉。 */
     private var isForeground = false
 
@@ -89,6 +95,7 @@ class RootTriggerService : Service() {
         // 服务被系统回收后会被 START_STICKY 重建，内存里的归属标记跟着丢，
         // 代理就会变成「没人认领」而永远不关。所以归属状态从存储里恢复。
         startedByTrigger = storage.getString(StorageKeys.APP_TRIGGER_OWNED, "false") == "true"
+        userStopped = storage.getString(StorageKeys.APP_TRIGGER_USER_STOP, "false") == "true"
         val state = ProxyServiceBridge.state.value.state
         if (startedByTrigger && (state == ProxyState.Stopped || state == ProxyState.Error)) {
             // 代理早就没了，标记是残留，清掉免得以后误关别人手动开的会话
@@ -130,6 +137,7 @@ class RootTriggerService : Service() {
      */
     private fun startStateObserver() {
         stateJob = scope.launch {
+            var previous: ProxyState? = null
             ProxyServiceBridge.state.collect { status ->
                 when (status.state) {
                     ProxyState.Running -> {
@@ -137,10 +145,23 @@ class RootTriggerService : Service() {
                         demoteToBackground()
                     }
 
-                    ProxyState.Stopped, ProxyState.Error -> promoteToForeground()
+                    ProxyState.Stopped, ProxyState.Error -> {
+                        // 只处理「从运行中掉下来」这件事：服务刚起来时状态本来就是 Stopped，
+                        // 把那次当成用户手动关闭的话，第一次自动连接就再也起不来了
+                        if (previous == ProxyState.Running || previous == ProxyState.Stopping) {
+                            if (stopRequestedByUs) {
+                                stopRequestedByUs = false
+                            } else {
+                                // 不是我们关的，那就是用户自己关的：别再偷偷拉起来
+                                setUserStopped(true)
+                            }
+                        }
+                        promoteToForeground()
+                    }
 
                     else -> Unit
                 }
+                previous = status.state
             }
         }
     }
@@ -232,6 +253,8 @@ class RootTriggerService : Service() {
 
     private fun disableAndStop() {
         storage.putString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false")
+        setOwned(false)
+        setUserStopped(false)
         setBootReceiverEnabled(false)
         stopSelf()
     }
@@ -348,6 +371,8 @@ class RootTriggerService : Service() {
             val name = START_EVENT.find(line)?.groupValues?.getOrNull(4) ?: return
             val pkg = matchWatched(name, watched) ?: return
             Log.i(TAG, "event: watched process started, $name")
+            // 用户主动打开了名单应用：手动关闭的封印解除，这一轮照常自动连接
+            setUserStopped(false)
             dispatchTick(setOf(pkg))
             return
         }
@@ -359,6 +384,7 @@ class RootTriggerService : Service() {
             val pkg = component.substringBefore('/')
             if (pkg !in watched) return
             Log.i(TAG, "event: watched activity resumed, $pkg")
+            setUserStopped(false)
             dispatchTick(setOf(pkg))
             return
         }
@@ -465,6 +491,8 @@ class RootTriggerService : Service() {
         if (active) {
             stopJob?.cancel()
             stopJob = null
+            // 用户手动断开过：名单应用还在跑也先别拉起，等他重新打开某个名单应用
+            if (userStopped) return
             if (state == ProxyState.Running || state == ProxyState.Starting) {
                 detectedAt = 0L
                 return
@@ -494,10 +522,13 @@ class RootTriggerService : Service() {
         }
 
         detectedAt = 0L
+        // 名单应用全都退出了，手动关闭的「封印」到此为止：下次启动重新自动连接
+        if (userStopped) setUserStopped(false)
         if (!startedByTrigger || state != ProxyState.Running || stopJob != null) return
         stopJob = scope.launch {
             delay(STOP_GRACE_MS)
             if (ProxyServiceBridge.state.value.state == ProxyState.Running && startedByTrigger) {
+                stopRequestedByUs = true
                 controller.stop()
                 setOwned(false)
             }
@@ -509,6 +540,13 @@ class RootTriggerService : Service() {
     private fun setOwned(owned: Boolean) {
         startedByTrigger = owned
         storage.putString(StorageKeys.APP_TRIGGER_OWNED, if (owned) "true" else "false")
+    }
+
+    /** 手动关闭标记：用户自己断开的会话，不能让下一拍又拉起来。 */
+    private fun setUserStopped(stopped: Boolean) {
+        if (userStopped == stopped) return
+        userStopped = stopped
+        storage.putString(StorageKeys.APP_TRIGGER_USER_STOP, if (stopped) "true" else "false")
     }
 
     /** 一次性迁移：老版本只有受代理名单，升级后拿它当初始触发名单，之后互不影响。 */

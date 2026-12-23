@@ -74,23 +74,26 @@ fun AppTriggerScreen(
     }
 
     LaunchedEffect(Unit) {
-        apps = withContext(Dispatchers.IO) {
-            val pm = context.packageManager
-            val self = context.packageName
-            pm.getInstalledApplications(0)
-                .asSequence()
-                .filter { it.packageName != self }
-                .map {
-                    TriggerApp(
-                        packageName = it.packageName,
-                        appName = runCatching { pm.getApplicationLabel(it).toString() }
-                            .getOrDefault(it.packageName),
-                        isSystemApp = it.flags and ApplicationInfo.FLAG_SYSTEM != 0,
-                    )
-                }
-                .sortedBy { it.appName.lowercase() }
-                .toList()
-        }
+        // 枚举失败也要让页面正常显示（列表为空即可），不能把整个应用带走
+        apps = runCatching {
+            withContext(Dispatchers.IO) {
+                val pm = context.packageManager
+                val self = context.packageName
+                pm.getInstalledApplications(0)
+                    .asSequence()
+                    .filter { it.packageName != self }
+                    .map {
+                        TriggerApp(
+                            packageName = it.packageName,
+                            appName = runCatching { pm.getApplicationLabel(it).toString() }
+                                .getOrDefault(it.packageName),
+                            isSystemApp = it.flags and ApplicationInfo.FLAG_SYSTEM != 0,
+                        )
+                    }
+                    .sortedBy { it.appName.lowercase() }
+                    .toList()
+            }
+        }.getOrDefault(emptyList())
         isLoading = false
     }
 
