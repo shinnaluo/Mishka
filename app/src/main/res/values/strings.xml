@@ -437,6 +437,7 @@
 
     <!-- Network Settings -->
     <string name="network_settings_title">Override Settings</string>
+    <string name="settings_network_settings_summary">Proxy ports, allow LAN, DNS overrides</string>
     <string name="network_proxy_ports">Proxy Ports</string>
     <string name="network_http_port">HTTP Port</string>
     <string name="network_socks_port">SOCKS Port</string>

@@ -156,9 +156,18 @@ fun SettingsScreen(
             groupedCardItems(
                 keyPrefix = "settings_network",
                 items = buildList {
-                    // VPN / 覆写（NetworkSettings）/ Meta / 外部控制器四项已从入口移除：
-                    // 默认值按「通用最优」固化在代码里，自用场景不需要这些开关。
-                    // 路由与页面本身保留，直接从 Route 进来仍可用，不再占用设置列表。
+                    // 网络覆写（端口 / 允许局域网 / DNS）的入口必须留着：
+                    // 首页没有别的路能到，删掉就等于把这个页面藏了
+                    add(CardItem("networkSettings") {
+                        ArrowPreference(
+                            title = stringResource(R.string.network_settings_title),
+                            summary = stringResource(R.string.settings_network_settings_summary),
+                            onClick = onNavigateNetworkSettings,
+                            holdDownState = selectedRoute is Route.NetworkSettings,
+                        )
+                    })
+                    // Meta / 外部控制器两项仍不出现在列表里：默认值固化在代码中，
+                    // 路由与页面本身保留，需要时可直接从 Route 进入
                     add(CardItem("automation") {
                         ArrowPreference(
                             title = stringResource(R.string.automation_title),

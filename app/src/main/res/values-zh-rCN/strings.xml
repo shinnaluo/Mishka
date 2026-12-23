@@ -435,6 +435,7 @@
 
     <!-- Network Settings -->
     <string name="network_settings_title">覆写设置</string>
+    <string name="settings_network_settings_summary">代理端口、允许局域网、DNS 覆写</string>
     <string name="network_proxy_ports">代理端口</string>
     <string name="network_http_port">HTTP 端口</string>
     <string name="network_socks_port">SOCKS 端口</string>
