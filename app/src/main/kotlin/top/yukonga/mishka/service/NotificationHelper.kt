@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.drawable.Icon
 import android.widget.RemoteViews
 import top.yukonga.mishka.MainActivity
@@ -238,6 +240,17 @@ object NotificationHelper {
         return builder.build()
     }
 
+    /** 把应用图标画成指定 dp 大小的位图：自适应图标直接塞进 RemoteViews 会有不渲染的情况。 */
+    private fun appIconBitmap(context: Context, sizeDp: Int): Bitmap? = runCatching {
+        val icon = context.packageManager.getApplicationIcon(context.packageName)
+        val size = (sizeDp * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).also { bitmap ->
+            val canvas = Canvas(bitmap)
+            icon.setBounds(0, 0, size, size)
+            icon.draw(canvas)
+        }
+    }.getOrNull()
+
     /** 代理通知的自定义内容视图，颜色跟随深/浅色模式，避免白底白字。 */
     private fun triggerContentView(
         context: Context,
@@ -257,6 +270,9 @@ object NotificationHelper {
             setTextColor(R.id.notification_vpn_title, primary)
             setTextColor(R.id.notification_vpn_content, secondary)
             setTextColor(R.id.notification_vpn_trigger, tertiary)
+            // 自定义内容视图会顶掉系统模板里的应用图标，这里自己补上，否则通知左侧是空的。
+            // 自适应图标在 RemoteViews 里直接给 Icon 有不渲染的情况，先画成位图最稳。
+            appIconBitmap(context, 26)?.let { setImageViewBitmap(R.id.notification_vpn_icon, it) }
         }
     }
 
