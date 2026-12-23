@@ -230,12 +230,12 @@ object NotificationHelper {
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             .addAction(actions[0])
             .addAction(actions[1])
-        // 有触发应用时换成自定义两行布局：第二行右侧空出来的地方写应用名。
+        // 有触发应用时只替换「收起态」的内容视图：第二行右侧空出来的地方写应用名。
         // 系统模板的右下角是时间戳（这里已 setShowWhen(false)），没有 API 能往里塞文字。
+        // 展开态必须留给系统模板：自己塞 bigContentView 会把模板整块顶掉，
+        // 连带通知里的「最快节点 / 下一个订阅」两个动作按钮一起消失。
         if (!triggerApp.isNullOrEmpty()) {
-            val contentView = triggerContentView(context, title, content, triggerApp)
-            builder.setCustomContentView(contentView)
-            builder.setCustomBigContentView(contentView)
+            builder.setCustomContentView(triggerContentView(context, title, content, triggerApp))
         }
         return builder.build()
     }
