@@ -774,6 +774,7 @@ class RootTriggerService : Service() {
         val lines = ArrayList<String>(DIAG_LOG_LINES)
         previous.lineSequence()
             .filter { it.isNotBlank() }
+            .toList()
             .takeLast(DIAG_LOG_LINES - 1)
             .forEach { lines.add(it) }
         lines.add(line)
