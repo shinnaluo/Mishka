@@ -198,6 +198,7 @@
     <string name="proxy_sort_delay">延遲</string>
     <string name="proxy_sort_reverse">反向</string>
     <string name="proxy_test_group_delay">測試延遲</string>
+    <string name="proxy_test_group_tcp">測 TCP 握手</string>
     <string name="proxy_cancel_test">取消測速</string>
     <string name="proxy_test_node_delay">測試節點延遲</string>
     <string name="proxy_fixed">已固定至此節點</string>
@@ -440,6 +441,10 @@
     <string name="network_settings_title">覆寫設定</string>
     <string name="settings_network_settings_summary">代理埠、允許區域網路、DNS 覆寫</string>
     <string name="settings_allow_lan_summary">同一 Wi-Fi 或熱點下的裝置可把本機當代理（重新連線一次生效）</string>
+    <string name="settings_speedtest_url">測速位址</string>
+    <string name="settings_speedtest_url_follow">跟隨訂閱（gstatic 204）</string>
+    <string name="settings_speedtest_timeout">測速逾時</string>
+    <string name="settings_speedtest_timeout_value">%1$d 秒</string>
     <string name="network_proxy_ports">代理連接埠</string>
     <string name="network_http_port">HTTP 連接埠</string>
     <string name="network_socks_port">SOCKS 連接埠</string>

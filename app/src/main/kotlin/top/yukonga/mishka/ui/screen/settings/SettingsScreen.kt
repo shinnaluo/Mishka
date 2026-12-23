@@ -4,13 +4,20 @@ import android.content.Intent
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -42,7 +49,9 @@ import top.yukonga.mishka.service.RootProbe
 import top.yukonga.mishka.service.RootTriggerService
 import top.yukonga.mishka.ui.component.AdaptiveTopAppBar
 import top.yukonga.mishka.ui.component.CardItem
+import top.yukonga.mishka.ui.component.GlassDialogTextButton
 import top.yukonga.mishka.ui.component.blur.BlurredBar
+import top.yukonga.mishka.ui.component.blur.LocalPageBackdrop
 import top.yukonga.mishka.ui.component.blur.PageBackdropBox
 import top.yukonga.mishka.ui.component.blur.rememberBlurBackdrop
 import top.yukonga.mishka.ui.component.groupedCardItems
@@ -53,6 +62,9 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -103,6 +115,17 @@ fun SettingsScreen(
     var isAppTriggerRootEnabled by remember {
         mutableStateOf(storage?.getString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false") == "true")
     }
+    // 测速地址与超时：地址留空表示跟随订阅里的组 url
+    var speedTestUrl by remember {
+        mutableStateOf(storage?.getString(StorageKeys.SPEEDTEST_URL, "").orEmpty())
+    }
+    var speedTestTimeoutSec by remember {
+        mutableStateOf(
+            (storage?.getString(StorageKeys.SPEEDTEST_TIMEOUT_MS, "5000")?.toIntOrNull() ?: 5000) / 1000
+        )
+    }
+    var showSpeedTestUrlDialog by remember { mutableStateOf(false) }
+    val speedTestUrlTextState = rememberTextFieldState()
     var rootChecking by remember { mutableStateOf(false) }
     // 触发名单数量：只算「确实还装着的应用」，名单里已卸载的残留包名不算，
     // 否则这里显示的数字会和名单页里能看到的勾选对不上
@@ -165,6 +188,38 @@ fun SettingsScreen(
                             summary = stringResource(R.string.settings_allow_lan_summary),
                             checked = allowLan,
                             onCheckedChange = { onAllowLanChange?.invoke(it) },
+                        )
+                    })
+                    add(CardItem("speedTestUrl") {
+                        ArrowPreference(
+                            title = stringResource(R.string.settings_speedtest_url),
+                            summary = speedTestUrl.ifEmpty {
+                                stringResource(R.string.settings_speedtest_url_follow)
+                            },
+                            onClick = {
+                                speedTestUrlTextState.edit { replace(0, length, speedTestUrl) }
+                                showSpeedTestUrlDialog = true
+                            },
+                        )
+                    })
+                    add(CardItem("speedTestTimeout") {
+                        ArrowPreference(
+                            title = stringResource(R.string.settings_speedtest_timeout),
+                            summary = stringResource(
+                                R.string.settings_speedtest_timeout_value,
+                                speedTestTimeoutSec,
+                            ),
+                            onClick = {
+                                val next = SPEEDTEST_TIMEOUT_STEPS[
+                                    (SPEEDTEST_TIMEOUT_STEPS.indexOf(speedTestTimeoutSec) + 1)
+                                        .mod(SPEEDTEST_TIMEOUT_STEPS.size)
+                                ]
+                                speedTestTimeoutSec = next
+                                storage?.putString(
+                                    StorageKeys.SPEEDTEST_TIMEOUT_MS,
+                                    (next * 1000).toString(),
+                                )
+                            },
                         )
                     })
                     // Meta / 外部控制器两项仍不出现在列表里：默认值固化在代码中，
@@ -378,6 +433,67 @@ fun SettingsScreen(
                             holdDownState = selectedRoute is Route.About,
                         )
                     })
+                },
+            )
+        }
+    }
+
+    SpeedTestUrlDialog(
+        show = showSpeedTestUrlDialog,
+        title = stringResource(R.string.settings_speedtest_url),
+        textState = speedTestUrlTextState,
+        onDismiss = { showSpeedTestUrlDialog = false },
+        onConfirm = { value ->
+            val cleaned = value.orEmpty().trim()
+            speedTestUrl = cleaned
+            storage?.putString(StorageKeys.SPEEDTEST_URL, cleaned)
+        },
+    )
+}
+
+// 超时可选项：点一次换一档，不弹键盘；默认 5 秒
+private val SPEEDTEST_TIMEOUT_STEPS = listOf(3, 5, 8, 10, 15, 20)
+
+@Composable
+private fun SpeedTestUrlDialog(
+    show: Boolean,
+    title: String,
+    textState: TextFieldState,
+    onDismiss: () -> Unit,
+    onConfirm: (String?) -> Unit,
+) {
+    GlassDialog(
+        show = show,
+        backdrop = LocalPageBackdrop.current,
+        title = title,
+        onDismissRequest = onDismiss,
+    ) {
+        GlassTextField(
+            state = textState,
+            modifier = Modifier.fillMaxWidth(),
+            label = "https://www.gstatic.com/generate_204",
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // 清空 = 跟随订阅
+            GlassDialogTextButton(
+                text = stringResource(R.string.common_clear),
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    onConfirm("")
+                    onDismiss()
+                },
+            )
+            GlassDialogTextButton(
+                text = stringResource(R.string.common_confirm),
+                modifier = Modifier.weight(1f),
+                role = GlassDialogButtonRole.Primary,
+                onClick = {
+                    onConfirm(textState.text.toString())
+                    onDismiss()
                 },
             )
         }

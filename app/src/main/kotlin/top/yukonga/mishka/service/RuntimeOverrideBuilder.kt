@@ -23,6 +23,9 @@ object RuntimeOverrideBuilder {
             externalController = null,
             secret = userOverride.resolveSecretOrNull(),
             mode = wifiRuntimeMode ?: userOverride.mode,
+            // unified-delay 默认开：海外节点被分段 TCP 拆包时，普通延迟会虚高到无法横向比较。
+            // 用户显式关过就尊重用户设置
+            unifiedDelay = userOverride.unifiedDelay ?: true,
         )
     }
 

@@ -200,6 +200,7 @@
     <string name="proxy_sort_delay">Latency</string>
     <string name="proxy_sort_reverse">Reverse</string>
     <string name="proxy_test_group_delay">Test latency</string>
+    <string name="proxy_test_group_tcp">Test TCP handshake</string>
     <string name="proxy_cancel_test">Cancel test</string>
     <string name="proxy_test_node_delay">Test node delay</string>
     <string name="proxy_fixed">Fixed to this node</string>
@@ -442,6 +443,10 @@
     <string name="network_settings_title">Override Settings</string>
     <string name="settings_network_settings_summary">Proxy ports, allow LAN, DNS overrides</string>
     <string name="settings_allow_lan_summary">Devices on the same Wi-Fi or hotspot can use this phone as a proxy (reconnect to apply)</string>
+    <string name="settings_speedtest_url">Latency test URL</string>
+    <string name="settings_speedtest_url_follow">Follow subscription (gstatic 204)</string>
+    <string name="settings_speedtest_timeout">Latency test timeout</string>
+    <string name="settings_speedtest_timeout_value">%1$d s</string>
     <string name="network_proxy_ports">Proxy Ports</string>
     <string name="network_http_port">HTTP Port</string>
     <string name="network_socks_port">SOCKS Port</string>

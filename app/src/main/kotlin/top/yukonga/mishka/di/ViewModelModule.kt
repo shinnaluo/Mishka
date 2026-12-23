@@ -40,6 +40,7 @@ val viewModelModule = module {
             selectionDao = get(),
             getActiveUuid = { get<SubscriptionRepository>().getActive()?.id },
             storage = get(),
+            fileManager = get(),
         )
     }
     single { AppProxyViewModel(get(), get(), get()) }

@@ -182,6 +182,7 @@ fun ProxyScreen(
         onSelectProxy = { groupName, proxyName -> viewModel?.selectProxy(groupName, proxyName) },
         onTestGroupDelay = { groupName -> viewModel?.testGroupDelay(groupName) },
         onCancelGroupDelay = { groupName -> viewModel?.cancelGroupDelayTest(groupName) },
+        onTestGroupTcp = { groupName -> viewModel?.testGroupTcpDelay(groupName) },
         onUnfixProxy = { groupName -> viewModel?.unfixProxy(groupName) },
         onUpdateSortOption = { viewModel?.updateSortOption(it) },
         onUpdateSingleColumn = { viewModel?.updateSingleColumn(it) },
@@ -201,6 +202,7 @@ private fun ProxyScreenContent(
     onSelectProxy: (String, String) -> Unit = { _, _ -> },
     onTestGroupDelay: (String) -> Unit = {},
     onCancelGroupDelay: (String) -> Unit = {},
+    onTestGroupTcp: (String) -> Unit = {},
     onUnfixProxy: (String) -> Unit = {},
     onUpdateSortOption: (Int) -> Unit = {},
     onUpdateSingleColumn: (Boolean) -> Unit = {},
@@ -701,6 +703,7 @@ private fun ProxyScreenContent(
                                             name = proxyName,
                                             type = selectedGroup.nodeTypes[proxyName] ?: "",
                                             delay = selectedGroup.delays[proxyName],
+                                            tcpDelay = uiState.tcpDelays[proxyName],
                                             isSelected = proxyName == selectedGroup.now,
                                             isFixed = proxyName == selectedGroup.fixed,
                                             isSelectable = selectedGroup.isSelectable,
@@ -822,8 +825,10 @@ private fun ProxyScreenContent(
                                         isExpanded = isExpanded,
                                         expandProgress = groupProgress,
                                         isTesting = group.name in uiState.testingGroups,
+                                        isTestingTcp = group.name in uiState.testingTcpGroups,
                                         onTestDelay = { onTestGroupDelay(group.name) },
                                         onCancelDelay = { onCancelGroupDelay(group.name) },
+                                        onTestTcp = { onTestGroupTcp(group.name) },
                                         onUnfix = { onUnfixProxy(group.name) },
                                         onToggle = { toggleGroup(group.name) },
                                     )
@@ -873,6 +878,7 @@ private fun ProxyScreenContent(
                                                 rowIndex = rowIndex,
                                                 rowCount = rowCount,
                                                 testingNodes = uiState.testingNodes,
+                                                tcpDelays = uiState.tcpDelays,
                                                 onTestNodeDelay = onTestNodeDelayStable,
                                                 onSelect = onSelectThisGroup,
                                             )
@@ -1007,8 +1013,10 @@ private fun ProxyGroupHeader(
     isExpanded: Boolean,
     expandProgress: FloatState? = null,
     isTesting: Boolean,
+    isTestingTcp: Boolean = false,
     onTestDelay: () -> Unit,
     onCancelDelay: () -> Unit,
+    onTestTcp: () -> Unit = {},
     onUnfix: () -> Unit,
     onToggle: () -> Unit,
 ) {
@@ -1095,6 +1103,30 @@ private fun ProxyGroupHeader(
                     contentDescription = stringResource(R.string.proxy_unfix),
                     modifier = Modifier.size(16.dp),
                     tint = StatusColors.warning,
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        val tcpTestLabel = stringResource(R.string.proxy_test_group_tcp)
+        // TCP 握手延迟：不依赖隧道，VPN 没连也能测；再点一次取消
+        IconButton(
+            onClick = onTestTcp,
+            modifier = Modifier.size(24.dp),
+        ) {
+            if (isTestingTcp) {
+                CircularProgressIndicator(
+                    size = 14.dp,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.semantics {
+                        contentDescription = tcpTestLabel
+                    },
+                )
+            } else {
+                Icon(
+                    imageVector = AppSymbols.Wifi73Bars,
+                    contentDescription = tcpTestLabel,
+                    modifier = Modifier.size(16.dp),
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
         }
@@ -1211,6 +1243,7 @@ private fun ProxyNodeRow(
     rowIndex: Int,
     rowCount: Int,
     testingNodes: ImmutableSet<String> = persistentSetOf(),
+    tcpDelays: ImmutableMap<String, Int> = persistentMapOf(),
     onTestNodeDelay: (String, String) -> Unit = { _, _ -> },
     onSelect: (String) -> Unit,
 ) {
@@ -1225,6 +1258,7 @@ private fun ProxyNodeRow(
                     name = proxyName,
                     type = nodeType,
                     delay = delay,
+                    tcpDelay = tcpDelays[proxyName],
                     isSelected = isSelected,
                     isFixed = proxyName == group.fixed,
                     isSelectable = group.isSelectable,
@@ -1293,6 +1327,7 @@ private fun ProxyNodeCard(
     name: String,
     type: String,
     delay: Int?,
+    tcpDelay: Int? = null,
     isSelected: Boolean,
     isFixed: Boolean,
     isSelectable: Boolean,
@@ -1307,7 +1342,14 @@ private fun ProxyNodeCard(
         delay < 0 -> stringResource(delayFailureRes(delay))
         else -> "$delay"
     }
-    val delayColor = StatusColors.delay(delay)
+    // HTTP 测不出（隧道没连、节点不通）时退回 TCP 握手值，前缀 T 区分口径
+    val tcpText = when {
+        tcpDelay == null -> null
+        tcpDelay < 0 -> "T${stringResource(delayFailureRes(tcpDelay)).take(1)}"
+        else -> "T$tcpDelay"
+    }
+    val shownText = delayText ?: tcpText
+    val delayColor = StatusColors.delay(delay ?: tcpDelay)
     val testNodeDelayLabel = stringResource(R.string.proxy_test_node_delay)
 
     // 固定与选中异色，提示该组不再自动切换
@@ -1391,8 +1433,8 @@ private fun ProxyNodeCard(
                             strokeWidth = 2.dp,
                         )
 
-                        delayText != null -> Text(
-                            text = delayText,
+                        shownText != null -> Text(
+                            text = shownText,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = delayColor,

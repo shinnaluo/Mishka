@@ -198,6 +198,7 @@
     <string name="proxy_sort_delay">延迟</string>
     <string name="proxy_sort_reverse">倒序</string>
     <string name="proxy_test_group_delay">测试延迟</string>
+    <string name="proxy_test_group_tcp">测 TCP 握手</string>
     <string name="proxy_cancel_test">取消测速</string>
     <string name="proxy_test_node_delay">测试节点延迟</string>
     <string name="proxy_fixed">已固定到此节点</string>
@@ -440,6 +441,10 @@
     <string name="network_settings_title">覆写设置</string>
     <string name="settings_network_settings_summary">代理端口、允许局域网、DNS 覆写</string>
     <string name="settings_allow_lan_summary">同一 Wi-Fi 或热点下的设备可把本机当代理（重连一次生效）</string>
+    <string name="settings_speedtest_url">测速地址</string>
+    <string name="settings_speedtest_url_follow">跟随订阅（gstatic 204）</string>
+    <string name="settings_speedtest_timeout">测速超时</string>
+    <string name="settings_speedtest_timeout_value">%1$d 秒</string>
     <string name="network_proxy_ports">代理端口</string>
     <string name="network_http_port">HTTP 端口</string>
     <string name="network_socks_port">SOCKS 端口</string>

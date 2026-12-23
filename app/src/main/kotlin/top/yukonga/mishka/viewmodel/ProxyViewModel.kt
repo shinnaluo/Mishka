@@ -15,6 +15,7 @@ import kotlinx.collections.immutable.toPersistentMap
 import kotlinx.collections.immutable.toPersistentSet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -27,12 +28,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import top.yukonga.mishka.data.database.SelectionDao
 import top.yukonga.mishka.data.database.SelectionEntity
+import top.yukonga.mishka.data.speedtest.ProxyEndpointIndex
+import top.yukonga.mishka.data.speedtest.TcpDelayProbe
 import top.yukonga.mishka.domain.model.DelayResult
 import top.yukonga.mishka.domain.model.ProxyNode
 import top.yukonga.mishka.domain.repository.MihomoRepository
 import top.yukonga.mishka.platform.PlatformStorage
+import top.yukonga.mishka.platform.ProfileFileManager
 import top.yukonga.mishka.platform.StorageKeys
 import top.yukonga.mishka.util.describe
 
@@ -66,6 +73,9 @@ data class ProxyUiState(
     val groups: ImmutableList<ProxyGroupUi> = persistentListOf(),
     val testingGroups: ImmutableSet<String> = persistentSetOf(),
     val testingNodes: ImmutableSet<String> = persistentSetOf(),
+    // TCP 握手延迟，键是节点名；与 /proxies 的 HTTP 延迟分开存，不互相覆盖
+    val tcpDelays: ImmutableMap<String, Int> = persistentMapOf(),
+    val testingTcpGroups: ImmutableSet<String> = persistentSetOf(),
     val error: String = "",
     // mihomo 出站模式，小写；取不到配置时为空串
     val mode: String = "",
@@ -75,6 +85,7 @@ class ProxyViewModel(
     private val selectionDao: SelectionDao? = null,
     private val getActiveUuid: () -> String? = { null },
     private val storage: PlatformStorage? = null,
+    private val fileManager: ProfileFileManager? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ProxyUiState())
@@ -103,6 +114,14 @@ class ProxyViewModel(
 
     private var delayScope: CoroutineScope? = null
     private val groupTestJobs = mutableMapOf<String, Job>()
+    private val tcpTestJobs = mutableMapOf<String, Job>()
+
+    // 单节点并发闸门：连点一堆节点时别把内核和本机 socket 一起打满
+    private val nodeDelayGate = Semaphore(NODE_TEST_CONCURRENCY)
+
+    // 节点地址索引缓存，订阅目录没变就不重复解析 YAML
+    private var endpointCacheKey: String = ""
+    private var endpointCache: Map<String, ProxyEndpointIndex.Endpoint> = emptyMap()
 
     private data class ProviderProbe(val name: String, val testUrl: String, val expectedStatus: String)
     private var providerProbes: Map<String, ProviderProbe> = emptyMap()
@@ -134,6 +153,7 @@ class ProxyViewModel(
         proxyRefreshId++
         repository = repo
         groupTestJobs.clear()
+        tcpTestJobs.clear()
         delayScope?.cancel()
         delayScope = repo?.let {
             CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[Job]))
@@ -144,6 +164,7 @@ class ProxyViewModel(
             _uiState.value = _uiState.value.copy(
                 testingGroups = persistentSetOf(),
                 testingNodes = persistentSetOf(),
+                testingTcpGroups = persistentSetOf(),
             )
             loadProxies()
         } else {
@@ -303,44 +324,115 @@ class ProxyViewModel(
         }
     }
 
+    /** 组测速。没设自定义地址走内核 healthcheck，设了就逐节点并发测（healthcheck 不认覆盖地址）。 */
     fun testGroupDelay(group: String) {
         val repo = repository ?: return
         val scope = delayScope ?: return
-        if (group in _uiState.value.testingGroups || groupOf(group)?.all.isNullOrEmpty()) return
+        val target = groupOf(group) ?: return
+        if (group in _uiState.value.testingGroups || target.all.isEmpty()) return
         _uiState.value = _uiState.value.copy(
             testingGroups = (_uiState.value.testingGroups + group).toPersistentSet(),
         )
 
+        val customUrl = speedTestUrl()
+        val timeout = speedTestTimeoutMs()
         var job: Job? = null
         job = scope.launch {
-            val pollJob = launch {
-                while (isActive) {
-                    delay(GROUP_TEST_POLL_INTERVAL_MS)
-                    if (repository !== repo) break
-                    refreshProxiesIfIdle(repo)
-                }
-            }
             try {
-                repo.healthCheckGroup(group).getOrThrow()
-                pollJob.cancel()
-                if (repository === repo) loadProxies()
+                if (customUrl.isNotEmpty()) {
+                    testGroupByNodes(repo, target, customUrl, timeout)
+                } else {
+                    testGroupByHealthcheck(repo, group)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "Group health check failed", e)
+                Log.w(TAG, "Group delay test failed", e)
             } finally {
-                pollJob.cancel()
                 if (groupTestJobs[group] === job) {
                     groupTestJobs.remove(group)
                     if (repository === repo) {
                         _uiState.value = _uiState.value.copy(
                             testingGroups = (_uiState.value.testingGroups - group).toPersistentSet(),
+                            testingNodes = _uiState.value.testingNodes
+                                .filterNot { it in target.all }
+                                .toPersistentSet(),
                         )
                     }
                 }
             }
         }
-        if (group in _uiState.value.testingGroups) groupTestJobs[group] = job
+        groupTestJobs[group] = job
+    }
+
+    /** 一次请求测完整组，轮询只负责刷新组头出口延迟；降频到 2.5 秒，避免整页重排闪动。 */
+    private suspend fun CoroutineScope.testGroupByHealthcheck(repo: MihomoRepository, group: String) {
+        val pollJob = launch {
+            while (isActive) {
+                delay(GROUP_TEST_POLL_INTERVAL_MS)
+                if (repository !== repo) break
+                refreshProxiesIfIdle(repo)
+            }
+        }
+        try {
+            repo.healthCheckGroup(group).getOrThrow()
+        } finally {
+            pollJob.cancel()
+        }
+        if (repository === repo) loadProxies()
+    }
+
+    /** 逐节点测：并发上限 8，结果一次性合并，避免每个节点触发一次全量重组。 */
+    private suspend fun testGroupByNodes(
+        repo: MihomoRepository,
+        group: ProxyGroupUi,
+        testUrl: String,
+        timeout: Int,
+    ) {
+        _uiState.value = _uiState.value.copy(
+            testingNodes = (_uiState.value.testingNodes + group.all).toPersistentSet(),
+        )
+        val gate = Semaphore(GROUP_TEST_CONCURRENCY)
+        val results = coroutineScope {
+            group.all.map { name ->
+                async {
+                    val provider = providerProbes[name]
+                    val delay = gate.withPermit {
+                        val result = if (provider != null) {
+                            repo.getProviderProxyDelay(
+                                provider = provider.name,
+                                name = name,
+                                testUrl = testUrl,
+                                timeout = timeout,
+                                expectedStatus = provider.expectedStatus,
+                            )
+                        } else {
+                            repo.getProxyDelay(
+                                name = name,
+                                testUrl = testUrl,
+                                timeout = timeout,
+                                expectedStatus = group.expectedStatus,
+                            )
+                        }
+                        result.getOrNull()?.delay?.takeUnless { it == 0 } ?: DelayResult.FAILED
+                    }
+                    name to delay
+                }
+            }.map { it.await() }.toMap()
+        }
+        if (repository !== repo) return
+        val updatedGroups = _uiState.value.groups.map { current ->
+            val touched = results.filterKeys { it in current.all }
+            if (touched.isEmpty()) {
+                current
+            } else {
+                current.copy(delays = (current.delays + touched).toPersistentMap())
+            }
+        }.toPersistentList()
+        _uiState.value = _uiState.value.copy(
+            groups = updatedGroups,
+            testingNodes = _uiState.value.testingNodes.filterNot { it in group.all }.toPersistentSet(),
+        )
     }
 
     fun cancelGroupDelayTest(group: String) {
@@ -351,25 +443,88 @@ class ProxyViewModel(
         )
     }
 
+    /**
+     * 组的 TCP 握手延迟：直连节点 server:port，不用隧道，所以 VPN 没连上也能测。
+     * 再点一次取消；结果与 HTTP 延迟分开存，互不覆盖。
+     */
+    fun testGroupTcpDelay(group: String) {
+        if (group in _uiState.value.testingTcpGroups) {
+            cancelGroupTcpDelayTest(group)
+            return
+        }
+        val target = groupOf(group) ?: return
+        val manager = fileManager ?: return
+        val uuid = getActiveUuid() ?: return
+
+        _uiState.value = _uiState.value.copy(
+            testingTcpGroups = (_uiState.value.testingTcpGroups + group).toPersistentSet(),
+        )
+        val timeout = speedTestTimeoutMs()
+        var job: Job? = null
+        job = viewModelScope.launch {
+            try {
+                val endpoints = loadEndpoints(manager, uuid)
+                if (endpoints.isEmpty()) {
+                    Log.w(TAG, "No proxy endpoint found in profile, skip tcp delay")
+                    return@launch
+                }
+                val gate = Semaphore(GROUP_TEST_CONCURRENCY)
+                val results = coroutineScope {
+                    target.all.map { name ->
+                        async {
+                            val endpoint = endpoints[name] ?: return@async null
+                            name to gate.withPermit {
+                                TcpDelayProbe.handshake(endpoint.host, endpoint.port, timeout)
+                            }
+                        }
+                    }.mapNotNull { it.await() }.toMap()
+                }
+                if (tcpTestJobs[group] !== job) return@launch
+                if (results.isEmpty()) return@launch
+                _uiState.value = _uiState.value.copy(
+                    tcpDelays = (_uiState.value.tcpDelays + results).toPersistentMap(),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Tcp delay test failed", e)
+            } finally {
+                if (tcpTestJobs[group] === job) {
+                    tcpTestJobs.remove(group)
+                    _uiState.value = _uiState.value.copy(
+                        testingTcpGroups = (_uiState.value.testingTcpGroups - group).toPersistentSet(),
+                    )
+                }
+            }
+        }
+        tcpTestJobs[group] = job
+    }
+
+    fun cancelGroupTcpDelayTest(group: String) {
+        tcpTestJobs[group]?.cancel()
+    }
+
     fun testNodeDelay(groupName: String, nodeName: String) {
         val repo = repository ?: return
         val scope = delayScope ?: return
         if (nodeName in _uiState.value.testingNodes) return
         val group = groupOf(groupName) ?: return
         val provider = providerProbes[nodeName]
-        val configuredProvider = provider?.takeIf { it.testUrl.isNotEmpty() }
-        val testUrl = configuredProvider?.testUrl ?: group.testUrl.ifEmpty { DEFAULT_TEST_URL }
-        val expectedStatus = configuredProvider?.expectedStatus ?: group.expectedStatus
+        val testUrl = resolveTestUrl(group, provider)
+        val timeout = speedTestTimeoutMs()
+        val expectedStatus = provider?.expectedStatus ?: group.expectedStatus
         _uiState.value = _uiState.value.copy(
             testingNodes = (_uiState.value.testingNodes + nodeName).toPersistentSet(),
         )
 
         scope.launch {
             try {
-                val result = if (provider != null) {
-                    repo.getProviderProxyDelay(provider.name, nodeName, testUrl, expectedStatus = expectedStatus)
-                } else {
-                    repo.getProxyDelay(nodeName, testUrl, expectedStatus = expectedStatus)
+                val result = nodeDelayGate.withPermit {
+                    if (provider != null) {
+                        repo.getProviderProxyDelay(provider.name, nodeName, testUrl, timeout, expectedStatus)
+                    } else {
+                        repo.getProxyDelay(nodeName, testUrl, timeout, expectedStatus)
+                    }
                 }
                 if (repository !== repo) return@launch
                 val error = result.exceptionOrNull()
@@ -398,6 +553,44 @@ class ProxyViewModel(
         }
     }
 
+    // === 测速设置 ===
+
+    /** 用户自设的测速地址；空串表示跟随组内 url。 */
+    fun speedTestUrl(): String = storage?.getString(StorageKeys.SPEEDTEST_URL, "").orEmpty()
+
+    /** 超时毫秒，限制在 1~20 秒，避免手滑填出 0 或天文数字。 */
+    fun speedTestTimeoutMs(): Int =
+        storage?.getString(StorageKeys.SPEEDTEST_TIMEOUT_MS, DEFAULT_TIMEOUT_MS.toString())
+            ?.toIntOrNull()
+            ?.coerceIn(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS)
+            ?: DEFAULT_TIMEOUT_MS
+
+    /** 地址优先级：用户设置 > provider 自带 url > 组 url > 默认。 */
+    private fun resolveTestUrl(group: ProxyGroupUi, provider: ProviderProbe?): String {
+        val custom = speedTestUrl()
+        if (custom.isNotEmpty()) return custom
+        val providerUrl = provider?.testUrl.orEmpty()
+        if (providerUrl.isNotEmpty()) return providerUrl
+        return group.testUrl.ifEmpty { DEFAULT_TEST_URL }
+    }
+
+    /**
+     * 节点地址表。订阅目录没变就复用上次解析结果：测速是高频操作，
+     * 每次都重新读整份 YAML 会拖慢点按响应。
+     */
+    private suspend fun loadEndpoints(
+        manager: ProfileFileManager,
+        uuid: String,
+    ): Map<String, ProxyEndpointIndex.Endpoint> = withContext(Dispatchers.IO) {
+        val stamp = runCatching { manager.getDirectoryLastModified(uuid, false) }.getOrNull() ?: 0L
+        val key = "$uuid:$stamp"
+        if (key == endpointCacheKey) return@withContext endpointCache
+        val loaded = ProxyEndpointIndex.load(manager, uuid)
+        endpointCacheKey = key
+        endpointCache = loaded
+        loaded
+    }
+
     private suspend fun saveSelection(group: String, proxy: String) {
         val uuid = getActiveUuid() ?: return
         val dao = selectionDao ?: return
@@ -417,8 +610,17 @@ class ProxyViewModel(
         const val GLOBAL_GROUP = "GLOBAL"
         const val MODE_GLOBAL = "global"
         const val MODE_DIRECT = "direct"
-        private const val DEFAULT_TEST_URL = "https://www.gstatic.com/generate_204"
-        private const val GROUP_TEST_POLL_INTERVAL_MS = 1_000L
+        const val DEFAULT_TEST_URL = "https://www.gstatic.com/generate_204"
+        const val DEFAULT_TIMEOUT_MS = 5000
+        const val MIN_TIMEOUT_MS = 1000
+        const val MAX_TIMEOUT_MS = 20000
+
+        // 2.5 秒一轮足够反映组内出口变化，1 秒会把测速期的整页刷新变成闪烁
+        private const val GROUP_TEST_POLL_INTERVAL_MS = 2_500L
+
+        // 并发上限：组测速 8，手点单节点 6（探针是廉价 HTTP 请求，再高内核会排队反而更慢）
+        private const val GROUP_TEST_CONCURRENCY = 8
+        private const val NODE_TEST_CONCURRENCY = 6
         private const val TAG = "ProxyViewModel"
     }
 
