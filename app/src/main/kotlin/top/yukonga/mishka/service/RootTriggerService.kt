@@ -22,6 +22,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import top.yukonga.mishka.R
 import top.yukonga.mishka.platform.AppTriggerHolder
@@ -50,6 +52,9 @@ import java.util.Date
  * 进程全部消失才关代理。所以后台放歌、跑下载不会被误关，退回桌面也不会立刻断。
  *
  * 所有权：只停自己拉起来的会话。用户手动开的不会被悄悄关掉，手动关掉的也不会被重新拉起。
+ *
+ * 熄屏即待机：锁屏后没有人能「打开」名单应用，于是把事件流与心跳整体挂起，
+ * 只留服务壳子接亮屏广播；亮屏时恢复并立刻补扫一拍。
  */
 class RootTriggerService : Service() {
 
@@ -137,6 +142,14 @@ class RootTriggerService : Service() {
     @Volatile
     private var screenOn = true
 
+    /**
+     * 熄屏待机闸门。熄屏后没有人看界面，名单应用也不可能被用户「打开」，
+     * 但常驻的 su shell、logcat 事件流和每 3 秒一次的心跳会一直把 CPU 叫醒。
+     * 所以熄屏就停掉这两条通路，亮屏再恢复并立刻补扫一拍。
+     * 用 Flow 而不是轮询标记：挂起期间协程真的睡着，不产生任何定时唤醒。
+     */
+    private val idleGate = MutableStateFlow(false)
+
     /** 熄屏视同离开界面：让关闭倒计时开始走，否则锁屏后代理会一直挂着。 */
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -145,15 +158,47 @@ class RootTriggerService : Service() {
                     Log.i(TAG, "screen off, foreground cleared")
                     screenOn = false
                     lastResumedPkg = null
+                    enterIdle()
                 }
                 Intent.ACTION_SCREEN_ON -> {
                     screenOn = true
+                    exitIdle()
                 }
             }
         }
     }
 
     private var cachedPackages: Set<String> = emptySet()
+
+    // === 熄屏待机 ===
+
+    /**
+     * 熄屏：杀掉 logcat 事件流与心跳 shell，两条协程随之挂起。
+     * 服务壳子和那条前台通知保留 —— 息屏广播只能动态注册，进程一没就再也收不到亮屏信号。
+     */
+    private fun enterIdle() {
+        if (idleGate.value) return
+        idleGate.value = true
+        Log.i(TAG, "idle: screen off, watcher suspended")
+        runCatching { eventShell?.destroy() }
+        runCatching { heartbeatShell?.destroy() }
+        eventShell = null
+        heartbeatShell = null
+    }
+
+    /** 亮屏：放开闸门让两条通路重建，并立刻补扫一次，不等第一个心跳。 */
+    private fun exitIdle() {
+        if (!idleGate.value) return
+        idleGate.value = false
+        Log.i(TAG, "idle: screen on, watcher resumed")
+        scope.launch(Dispatchers.IO) {
+            val packages = watchedPackages()
+            if (packages.isEmpty()) return@launch
+            val su = RootProbe.suPath() ?: return@launch
+            val adj = runCatching { scanOnce(su) }.getOrNull() ?: return@launch
+            dispatchTick(adj)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -472,6 +517,7 @@ class RootTriggerService : Service() {
                 disableAndStop()
                 return
             }
+            idleGate.first { !it }
             val process = runCatching {
                 ProcessBuilder(su, "-c", EVENT_COMMAND).redirectErrorStream(true).start()
             }.getOrNull()
@@ -503,6 +549,7 @@ class RootTriggerService : Service() {
                 disableAndStop()
                 return
             }
+            idleGate.first { !it }
             val packages = watchedPackages()
             if (packages.isEmpty()) {
                 dispatchTick(emptySet())
