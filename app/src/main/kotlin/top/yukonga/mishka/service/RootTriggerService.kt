@@ -217,7 +217,7 @@ class RootTriggerService : Service() {
             if (packages.isEmpty()) return@launch
             val su = RootProbe.suPath() ?: return@launch
             val adj = runCatching { scanOnce(su) }.getOrNull() ?: return@launch
-            dispatchTick(adj)
+            dispatchTick(adj, scanned = true)
         }
     }
 
@@ -756,7 +756,7 @@ class RootTriggerService : Service() {
         while (true) {
             val line = reader.readLine() ?: return
             if (line == TICK_MARKER) {
-                dispatchTick(adj.toMap())
+                dispatchTick(adj.toMap(), scanned = true)
                 adj.clear()
                 if (watchedPackages() != packages || heartbeatSec != intervalSec) return
             } else {
@@ -782,17 +782,17 @@ class RootTriggerService : Service() {
 
     // === 决策 ===
 
-    private fun dispatchTick(adj: Map<String, Int>, fromEvent: Boolean = false) {
+    private fun dispatchTick(adj: Map<String, Int>, fromEvent: Boolean = false, scanned: Boolean = false) {
         recordAlive(adj)
         // 一拍出错绝不能把整条监听链带走：异常逸出会让自动起停彻底失效。
-        runCatching { decide(adj, fromEvent) }
+        runCatching { decide(adj, fromEvent, scanned) }
             .onFailure { Log.w(TAG, "tick failed: ${it.javaClass.simpleName}", it) }
         runCatching { evaluateDeepIdle() }
     }
 
     /** 事件通路只知道「谁起来了」，没有 adj：-1 表示未知，不影响判定。 */
     private fun dispatchTick(alive: Set<String>, fromEvent: Boolean = false) =
-        dispatchTick(alive.associateWith { -1 }, fromEvent)
+        dispatchTick(alive.associateWith { -1 }, fromEvent, scanned = false)
 
     /** 把「谁还被算在运行、adj 多少」写进存储：关闭不生效时，只有这些数字能说明卡在哪。 */
     private fun recordAlive(adj: Map<String, Int>) {
@@ -811,7 +811,7 @@ class RootTriggerService : Service() {
     }
 
     @Synchronized
-    private fun decide(adj: Map<String, Int>, fromEvent: Boolean) {
+    private fun decide(adj: Map<String, Int>, fromEvent: Boolean, scanned: Boolean = false) {
         val watched = watchedPackages()
         // 关闭判定：只靠 oom_score_adj 区分不出「用户真的在用」和「后台服务撑着」：
         // 前台服务同样是 adj 200，Termux / 推送 / 下载类应用能让判定永远为“在用”。
@@ -821,7 +821,11 @@ class RootTriggerService : Service() {
             DEFAULT_CLOSE_DELAY_SEC.toString(),
         ).toIntOrNull() ?: DEFAULT_CLOSE_DELAY_SEC
         val now = SystemClock.elapsedRealtime()
-        val fromScan = adj.values.any { it >= 0 }
+        // 「这一拍带的是扫描结果」必须由调用方声明：扫描结果为空（名单应用全没了）
+        // 和事件拍（只有进程名、没有 adj）在数据上一模一样，靠 any{ it >= 0 } 判断的话
+        // 空扫描会被当成事件拍，于是一直沿用旧的 lastResumedPkg，判定永远停在「还在前台」，
+        // 表现就是「没有触发的进程了，代理就是不关」
+        val fromScan = scanned || adj.values.any { it >= 0 }
         val processAlive = when {
             adj.isEmpty() -> false
             !fromScan -> true
