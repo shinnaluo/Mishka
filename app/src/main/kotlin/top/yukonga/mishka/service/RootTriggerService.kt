@@ -53,8 +53,9 @@ import java.util.Date
  *
  * 所有权：只停自己拉起来的会话。用户手动开的不会被悄悄关掉，手动关掉的也不会被重新拉起。
  *
- * 熄屏即待机：锁屏后没有人能「打开」名单应用，于是把事件流与心跳整体挂起，
- * 只留服务壳子接亮屏广播；亮屏时恢复并立刻补扫一拍。
+ * 熄屏分级待机：锁屏后没人能「打开」名单应用，于是停掉最贵的 logcat 事件流，
+ * 心跳降频到 15 秒继续推动关闭倒计时；等代理关掉且名单里没有活进程，才彻底停掉心跳，
+ * 只留服务壳子接亮屏广播。亮屏恢复满速并立刻补扫一拍。
  */
 class RootTriggerService : Service() {
 
@@ -138,6 +139,10 @@ class RootTriggerService : Service() {
     private var startRetryCount = 0
     private var lastStartFailure = ""
 
+    /** 最近一次 decide() 里「名单里还有活进程」的结论，熄屏深度待机用它。 */
+    @Volatile
+    private var lastProcessAlive = false
+
     /** 亮屏状态：亮屏时的进程启动可以立刻当作「用户打开了应用」，熄屏时不行（那是推送在唤醒） */
     @Volatile
     private var screenOn = true
@@ -149,6 +154,13 @@ class RootTriggerService : Service() {
      * 用 Flow 而不是轮询标记：挂起期间协程真的睡着，不产生任何定时唤醒。
      */
     private val idleGate = MutableStateFlow(false)
+
+    /** 熄屏且没事可做时的深度待机：心跳也停，只剩亮屏广播能唤醒。 */
+    private val deepIdle = MutableStateFlow(false)
+
+    /** 当前心跳间隔（秒）。熄屏降频，但仍要跑，否则关闭倒计时没人推动。 */
+    @Volatile
+    private var heartbeatSec = HEARTBEAT_SECONDS
 
     /** 熄屏视同离开界面：让关闭倒计时开始走，否则锁屏后代理会一直挂着。 */
     private val screenReceiver = object : BroadcastReceiver() {
@@ -173,24 +185,33 @@ class RootTriggerService : Service() {
     // === 熄屏待机 ===
 
     /**
-     * 熄屏：杀掉 logcat 事件流与心跳 shell，两条协程随之挂起。
-     * 服务壳子和那条前台通知保留 —— 息屏广播只能动态注册，进程一没就再也收不到亮屏信号。
+     * 熄屏：只停掉最贵的 logcat 事件流（一直有行就一直在唤醒读线程），
+     * 心跳降频到 [IDLE_HEARTBEAT_SECONDS] 继续跑 —— 关闭倒计时由它推动，
+     * 停掉心跳就会卡在「熄屏后代理一直开着不关」。
+     * 等代理关掉、名单里也确实没有活进程了，再进 [deepIdle] 彻底停。
      */
     private fun enterIdle() {
         if (idleGate.value) return
         idleGate.value = true
-        Log.i(TAG, "idle: screen off, watcher suspended")
+        heartbeatSec = IDLE_HEARTBEAT_SECONDS
+        Log.i(TAG, "idle: screen off, event stream paused, heartbeat ${heartbeatSec}s")
         runCatching { eventShell?.destroy() }
+        // 心跳 shell 里写死了间隔，销毁让它按新间隔重建
         runCatching { heartbeatShell?.destroy() }
         eventShell = null
         heartbeatShell = null
     }
 
-    /** 亮屏：放开闸门让两条通路重建，并立刻补扫一次，不等第一个心跳。 */
+    /** 亮屏：恢复满速事件流与心跳，并立刻补扫一次，不等第一个心跳。 */
     private fun exitIdle() {
-        if (!idleGate.value) return
+        val wasIdle = idleGate.value || deepIdle.value
         idleGate.value = false
+        deepIdle.value = false
+        heartbeatSec = HEARTBEAT_SECONDS
+        if (!wasIdle) return
         Log.i(TAG, "idle: screen on, watcher resumed")
+        runCatching { heartbeatShell?.destroy() }
+        heartbeatShell = null
         scope.launch(Dispatchers.IO) {
             val packages = watchedPackages()
             if (packages.isEmpty()) return@launch
@@ -198,6 +219,22 @@ class RootTriggerService : Service() {
             val adj = runCatching { scanOnce(su) }.getOrNull() ?: return@launch
             dispatchTick(adj)
         }
+    }
+
+    /**
+     * 熄屏 + 代理没在跑 + 名单里没有活进程 = 接下来不可能有任何事发生，
+     * 连降频心跳都可以停掉，只等亮屏广播。判定用的 [lastProcessAlive] 来自最近一次 decide()。
+     */
+    private fun evaluateDeepIdle() {
+        if (screenOn || deepIdle.value) return
+        val state = ProxyServiceBridge.state.value.state
+        val busy = lastProcessAlive || stopJob != null ||
+            state == ProxyState.Running || state == ProxyState.Starting || state == ProxyState.Stopping
+        if (busy) return
+        deepIdle.value = true
+        Log.i(TAG, "deep idle: proxy off and no watched process, heartbeat stopped")
+        runCatching { heartbeatShell?.destroy() }
+        heartbeatShell = null
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -549,15 +586,16 @@ class RootTriggerService : Service() {
                 disableAndStop()
                 return
             }
-            idleGate.first { !it }
+            deepIdle.first { !it }
             val packages = watchedPackages()
             if (packages.isEmpty()) {
                 dispatchTick(emptySet())
                 delay(HEARTBEAT_MS)
                 continue
             }
+            val interval = heartbeatSec
             val process = runCatching {
-                ProcessBuilder(su, "-c", heartbeatScript()).redirectErrorStream(true).start()
+                ProcessBuilder(su, "-c", heartbeatScript(interval)).redirectErrorStream(true).start()
             }.getOrNull()
             if (process == null) {
                 Log.w(TAG, "failed to start heartbeat shell")
@@ -566,7 +604,7 @@ class RootTriggerService : Service() {
             }
             heartbeatShell = process
             try {
-                readTicks(process, packages)
+                readTicks(process, packages, interval)
             } catch (e: Exception) {
                 Log.w(TAG, "heartbeat interrupted: ${e.javaClass.simpleName}")
             } finally {
@@ -712,7 +750,7 @@ class RootTriggerService : Service() {
      * 阻塞读心跳输出：每行一个「pid|adj|进程名」，TICK_MARKER 表示一轮扫完。
      * 读到流结束（shell 被杀 / 名单被改）就返回，由外层重开。
      */
-    private fun readTicks(process: Process, packages: Set<String>) {
+    private fun readTicks(process: Process, packages: Set<String>, intervalSec: Int) {
         val reader = process.inputStream.bufferedReader()
         val adj = HashMap<String, Int>()
         while (true) {
@@ -720,7 +758,7 @@ class RootTriggerService : Service() {
             if (line == TICK_MARKER) {
                 dispatchTick(adj.toMap())
                 adj.clear()
-                if (watchedPackages() != packages) return
+                if (watchedPackages() != packages || heartbeatSec != intervalSec) return
             } else {
                 parseScanLine(line, packages)?.let { (pkg, value) ->
                     val old = adj[pkg]
@@ -749,6 +787,7 @@ class RootTriggerService : Service() {
         // 一拍出错绝不能把整条监听链带走：异常逸出会让自动起停彻底失效。
         runCatching { decide(adj, fromEvent) }
             .onFailure { Log.w(TAG, "tick failed: ${it.javaClass.simpleName}", it) }
+        runCatching { evaluateDeepIdle() }
     }
 
     /** 事件通路只知道「谁起来了」，没有 adj：-1 表示未知，不影响判定。 */
@@ -790,6 +829,7 @@ class RootTriggerService : Service() {
         }
         // 前台信号有两个来源：resume 事件（快）+ 扫描到的 adj < 200 进程（兜底，
         // adj 100 才是真正的前台界面，前台服务是 200，不会误判成「在用」）
+        lastProcessAlive = processAlive
         val scannedForegroundPkgs = adj.filter { (pkg, value) ->
             pkg in watched && value >= 0 && value < VISIBLE_ADJ
         }.keys
@@ -1011,8 +1051,8 @@ class RootTriggerService : Service() {
             "done"
 
     /** 心跳脚本：先扫一轮再睡，保证启动后立刻有一次基线。 */
-    private fun heartbeatScript(): String =
-        "while :; do ${scanBody()}; echo $TICK_MARKER; sleep $HEARTBEAT_SECONDS; done"
+    private fun heartbeatScript(intervalSec: Int): String =
+        "while :; do ${scanBody()}; echo $TICK_MARKER; sleep $intervalSec; done"
 
     private fun setBootReceiverEnabled(enabled: Boolean) {
         runCatching {
@@ -1039,6 +1079,9 @@ class RootTriggerService : Service() {
 
         /** 兜底轮询间隔。事件流正常时它只是保命用，扫一轮约几十毫秒。 */
         private const val HEARTBEAT_SECONDS = 3
+
+        /** 熄屏后的心跳间隔：降频但仍推动关闭倒计时，别把「自动关闭」冻死 */
+        private const val IDLE_HEARTBEAT_SECONDS = 15
         private const val HEARTBEAT_MS = HEARTBEAT_SECONDS * 1000L
 
         /** shell 意外退出后重开的间隔，避免 su 反复失败时空转 */
