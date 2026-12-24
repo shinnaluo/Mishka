@@ -43,15 +43,13 @@
 
 - 默认只预置 `geoip.metadb` 与 `geosite.dat`，`ASN.mmdb`、`BundleMRS.7z` 不进包；需要上游完整数据集时传 `-Pmishka.fullGeo=true`。
 - 语言只保留 `en` / `zh-rCN` / `zh-rTW`。
-- 只构建 `arm64-v8a`（`-Pmishka.abis=arm64-v8a`），APK 约 37 MB。
-- 自带 GitHub Actions：`Build` 校验编译、`Release` 推 tag 出正式签名包、`Sync upstream` 定期同步上游。
+- 只构建 `arm64-v8a`（`-Pmishka.abis=arm64-v8a`），APK 约 37 MB；GitHub Actions 里 `Build` 校验编译、`Release` 推 tag 出正式签名包。
 
 ## 上游原有特性（摘要）
 
-- **代理与内核** —— 内置 mihomo，IPv4/IPv6、系统 HTTP 代理、按包名匹配规则、分应用代理、系统 DNS 同步。
-- **订阅管理** —— 链接 / 本地文件 / 扫码导入，导入可取消且失败保留原订阅；age 加密订阅（每份独立密钥）；自定义 User-Agent、经代理下载、定时与批量更新。
-- **界面** —— 玻璃效果、宽屏布局、深浅色、Monet 取色；内置 YAML 编辑器 [scripta](https://github.com/YuKongA/scripta)；实时流量、连接、日志、DNS 查询、Provider 管理；动态流量通知与快捷设置磁贴。
-- **其他** —— Wi-Fi 自动切换（匹配 SSID 时停代理或切 Direct）、开机自启、隐藏最近任务卡片。
+- **代理** —— 内置 mihomo，IPv4/IPv6、系统 HTTP 代理、按包名匹配规则、分应用代理、系统 DNS 同步。
+- **订阅** —— 链接 / 本地文件 / 扫码导入（可取消、失败保留原订阅）、age 加密订阅、自定义 User-Agent、经代理下载、定时与批量更新。
+- **界面与其他** —— 玻璃效果、Monet 取色、YAML 编辑器 [scripta](https://github.com/YuKongA/scripta)、实时流量与连接、磁贴与动态通知、Wi-Fi 自动切换、开机自启、隐藏最近任务卡片。
 
 ## 自动化
 
