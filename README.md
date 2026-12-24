@@ -2,7 +2,7 @@
 
 # Mishka
 
-**基于 [miuix](https://github.com/miuix-kotlin-multiplatform/miuix) 和 [mihomo](https://github.com/MetaCubeX/mihomo) 的 Android VPN 客户端**
+**基于 [miuix](https://github.com/miuix-kotlin-multiplatform/miuix) 和 [mihomo](https://github.com/MetaCubeX/mihomo) 的 Android VPN 客户端**（个人自用分支）
 
 [![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![minSdk](https://img.shields.io/badge/minSdk-31-3DDC84?logo=android&logoColor=white)](#)
@@ -14,82 +14,82 @@
 
 ## 简介
 
-采用 [mihomo](https://github.com/MetaCubeX/mihomo) 内核的 Android VPN 客户端，UI 使用 [miuix](https://github.com/miuix-kotlin-multiplatform/miuix) 与 Jetpack Compose 构建，数据层使用 Room、Ktor 和 Koin。
+上游为 [YuKongA/Mishka](https://github.com/YuKongA/Mishka)。本仓库保持原有架构（Compose + miuix 界面、Room/Ktor/Koin 数据层、内置 mihomo 内核），在此之上加了「按应用自动连接」、测速增强与通知信息补充，并把包体裁到约 37 MB（仅 `arm64-v8a`）。
 
-## 特性
+## 相对上游的改动
 
-**代理与内核**
+**按应用自动连接（需 root）**
 
-- **VPN** —— 内置 mihomo，支持 IPv4/IPv6、系统 HTTP 代理和按包名匹配规则。
-- **分应用代理** —— 按应用选择启用或绕过 VPN。
-- **系统 DNS 同步** —— 随网络切换更新 DNS。
+- 名单里的应用切到前台自动连上，离开前台 N 秒后自动断开（默认 30 秒，可在设置里调）；再次回到前台会重新连上。
+- 名单应用与「受代理应用」分开配置，互不影响。
+- 走 root 通道读进程事件，不启用无障碍服务；没有 root 时也可退回无障碍方案。
+- 「手动断开」只在名单应用真正重新进入前台时才解除，后台进程重启不会把它偷偷拉起。
+- 设置页可复制 / 分享诊断流水，便于排查误触发与启动耗时。
 
-**订阅管理**
+**测速**
 
-- 支持链接、本地文件和扫码导入。导入可取消，失败时保留原订阅。
-- **age 加密订阅** —— 每份订阅独立密钥，原样保存密文，内置密钥生成。
-- 支持为每份订阅设置 User-Agent，可通过代理下载，支持定时更新和手动批量更新。
+- 测速地址与超时时间可配，统一延迟（`unifiedDelay`）默认开启。
+- HTTP 延迟之外支持 TCP 延迟（组头按钮测整组、长按单个节点测该节点），失败区分超时 / 拒绝 / 不支持。
+- 代理页「更多」里的「测速并选最优」一键切到当前最快节点。
+- 测速结果本地缓存，换网络自动失效。
 
-**界面与体验**
+**通知**
 
-- 支持玻璃效果、宽屏布局、深浅色主题，以及 Monet 动态取色。
-- 内置 YAML 配置编辑器（[scripta](https://github.com/YuKongA/scripta)）
-- 实时流量、连接、日志、DNS 查询、Provider 管理
-- 动态流量通知与快捷设置磁贴一键启停
-- **Wi-Fi 自动切换** —— 匹配指定 SSID 时自动停止代理或切换 Direct 模式
-- 开机自启、隐藏最近任务卡片等实用开关
+- 动态通知的速率行末尾带上触发应用名，例如 `1.7 KB/s↑ 14.1 KB/s↓ · Nagram X`。
+- 仍由系统模板原生渲染，应用图标、长按通知后的「最优节点 / 换订阅」动作，以及与其他通知一致的高度都不受影响。
+- 「按应用自动连接」常驻通知只显示状态，不再附带上次启动耗时。
+
+**体积与构建**
+
+- 默认只预置 `geoip.metadb` 与 `geosite.dat`，`ASN.mmdb`、`BundleMRS.7z` 不进包；需要上游完整数据集时传 `-Pmishka.fullGeo=true`。
+- 语言只保留 `en` / `zh-rCN` / `zh-rTW`。
+- 只构建 `arm64-v8a`（`-Pmishka.abis=arm64-v8a`），APK 约 37 MB。
+- 自带 GitHub Actions：`Build` 校验编译、`Release` 推 tag 出正式签名包、`Sync upstream` 定期同步上游。
+
+## 上游原有特性（摘要）
+
+- **代理与内核** —— 内置 mihomo，IPv4/IPv6、系统 HTTP 代理、按包名匹配规则、分应用代理、系统 DNS 同步。
+- **订阅管理** —— 链接 / 本地文件 / 扫码导入，导入可取消且失败保留原订阅；age 加密订阅（每份独立密钥）；自定义 User-Agent、经代理下载、定时与批量更新。
+- **界面** —— 玻璃效果、宽屏布局、深浅色、Monet 取色；内置 YAML 编辑器 [scripta](https://github.com/YuKongA/scripta)；实时流量、连接、日志、DNS 查询、Provider 管理；动态流量通知与快捷设置磁贴。
+- **其他** —— Wi-Fi 自动切换（匹配 SSID 时停代理或切 Direct）、开机自启、隐藏最近任务卡片。
 
 ## 自动化
 
-Tasker、快捷方式、adb 等外部工具可经 intent 启停代理，无需打开 Mishka。
+外部工具（Tasker、快捷方式、adb）可经 intent 启停代理。默认关闭，需在 设置 → 自动化 打开「允许外部应用控制」，否则一律静默返回 `RESULT_CANCELED`；开关只作用于下面四个导出 action，磁贴、通知等界面入口不受影响。
 
-**默认关闭**：需在 设置 → 自动化 打开「允许外部应用控制」，否则下面这些 intent 一律静默返回 `RESULT_CANCELED`（不弹提示，避免被调用方轮询时反复打扰）。开关只作用于四个导出 action —— 磁贴、通知等用户主动操作的入口不经过它，关掉也不受影响。
-
-- **启动 / 停止 / 切换 / 重启代理** —— 向 `ExternalControlActivity` 发送显式 intent，action 取以下之一：
-  - `top.yukonga.mishka.action.START_PROXY`
-  - `top.yukonga.mishka.action.STOP_PROXY`
-  - `top.yukonga.mishka.action.TOGGLE_PROXY`
-  - `top.yukonga.mishka.action.RESTART_PROXY` —— 仅在代理运行中生效（与界面上的重启按钮一致）；未运行时只提示、不顺手启动
+- `top.yukonga.mishka.action.START_PROXY`
+- `top.yukonga.mishka.action.STOP_PROXY`
+- `top.yukonga.mishka.action.TOGGLE_PROXY`
+- `top.yukonga.mishka.action.RESTART_PROXY`（仅运行中生效）
 
 ```bash
 adb shell am start -a top.yukonga.mishka.action.TOGGLE_PROXY \
     -n top.yukonga.mishka/.ExternalControlActivity
 ```
 
-跳板不显示界面，也不会把 Mishka 的界面带到前台。是否已在运行、订阅是否可用等判定与界面按钮完全一致。
+跳板不显示界面，也不会把 Mishka 带到前台；是否已在运行、订阅是否可用等判定与界面按钮一致。
 
 ## 构建
 
-### 环境要求
-
-- JDK 21
-- Android SDK + NDK（含 clang），SDK 版本见 `build-logic/src/main/kotlin/ProjectConfig.kt`
-- Go（版本见 `app/src/main/native/mishka_core/go.mod`）
-- Python 3（生成 Go 构建 overlay）
-- Git（用于 submodule 与版本号生成）和 `patch`（用于应用 mihomo 构建补丁）
-
-### 步骤
+**环境要求**：JDK 21、Android SDK + NDK（版本见 `build-logic/src/main/kotlin/ProjectConfig.kt`）、Go（见 `app/src/main/native/mishka_core/go.mod`）、Python 3、Git、`patch`。
 
 ```bash
-# 1. 克隆仓库
-git clone https://github.com/YuKongA/Mishka.git
+# 1. 克隆并初始化内核与编辑器子模块
+git clone https://github.com/shinnaluo/Mishka.git
 cd Mishka
-
-# 2. 初始化官方 mihomo 与 scripta 编辑器
 git submodule update --init --recursive
 
-# 3. 首次构建前下载 GeoIP 数据（预置进 assets）
+# 2. 首次构建前预置 GeoIP 数据（默认只下 geoip.metadb + geosite.dat）
 ./gradlew :app:downloadGeoFiles
 
-# 4. 构建 APK（assemble 自动触发 mihomo cgo 交叉编译 + CMake）
-./gradlew :app:assembleDebug
-./gradlew :app:assembleRelease
+# 3. 出包（assemble 自动触发 mihomo cgo 交叉编译 + CMake）
+./gradlew :app:assembleRelease -Pmishka.abis=arm64-v8a
 
-# 5. 只改 Kotlin 时可跳过 Go 构建（秒级验证）
+# 4. 只改 Kotlin 时可跳过 Go 构建
 ./gradlew :app:compileDebugKotlin -x buildMihomo
 ```
 
-> `mihomo` 通过 git submodule 固定到 [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) 的提交。Gradle 按 ABI 编译 Go 共享库，并用同次构建生成的头文件编译 JNI 桥。
+> `mihomo` 以 git submodule 固定到 [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) 的提交；需要上游完整地理数据时加 `-Pmishka.fullGeo=true`。
 
 ## 致谢
 
@@ -100,4 +100,4 @@ git submodule update --init --recursive
 
 ## 许可证
 
-本项目以 [GPL-3.0](LICENSE) 许可证开源；与内核 [mihomo](https://github.com/MetaCubeX/mihomo) 一致
+本项目以 [GPL-3.0](LICENSE) 许可证开源；与内核 [mihomo](https://github.com/MetaCubeX/mihomo) 一致。
