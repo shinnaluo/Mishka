@@ -139,11 +139,14 @@ class ProxyViewModel(
     private var cachedDelays: Map<String, Int> = emptyMap()
     private var cachedTcpDelays: Map<String, Int> = emptyMap()
     private var cachedLossRates: Map<String, Int> = emptyMap()
+    // 上面三张内存兜底表归属的订阅 uuid；切换订阅后必须随之清空，不能跨订阅沿用
+    private var cachedUuid: String? = null
 
     init {
         val uuid = getActiveUuid()
         val snapshot = DelayCacheStore.read(storage)
         if (uuid != null && snapshot.uuid == uuid) {
+            cachedUuid = uuid
             cachedDelays = snapshot.delays
             cachedTcpDelays = snapshot.tcpDelays
             cachedLossRates = snapshot.lossRates
@@ -159,6 +162,7 @@ class ProxyViewModel(
 
     /** 换网后上一轮的数值不再可信：缓存的、页面上的都清掉，下一次测的才是真的。 */
     private fun onNetworkChanged() {
+        cachedUuid = null
         cachedDelays = emptyMap()
         cachedTcpDelays = emptyMap()
         cachedLossRates = emptyMap()
@@ -260,6 +264,16 @@ class ProxyViewModel(
         val mode = configDeferred.await().getOrNull()?.mode?.lowercase().orEmpty()
         ensureActive()
         if (repository !== repo || requestId != proxyRefreshId) return@coroutineScope
+
+        // 切订阅后旧的延迟兜底表不能套到新订阅的同名节点上；持久化缓存已按 uuid 隔离，
+        // 这里对齐内存表，归属订阅一变就清空。
+        val activeUuid = getActiveUuid()
+        if (activeUuid != cachedUuid) {
+            cachedUuid = activeUuid
+            cachedDelays = emptyMap()
+            cachedTcpDelays = emptyMap()
+            cachedLossRates = emptyMap()
+        }
 
         groupsResult.onSuccess { groupsResponse ->
             // /proxies 只含 runtime 节点（proxies: 段 + 代理组），proxy-provider 节点
@@ -671,6 +685,7 @@ class ProxyViewModel(
         }
         _uiState.value.tcpDelays.forEach { (name, delay) -> if (delay > 0) mergedTcp[name] = delay }
         _uiState.value.lossRates.forEach { (name, loss) -> mergedLoss[name] = loss }
+        cachedUuid = uuid
         cachedDelays = merged
         cachedTcpDelays = mergedTcp
         cachedLossRates = mergedLoss
