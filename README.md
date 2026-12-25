@@ -56,6 +56,8 @@
 
 ## 自动化
 
+### 启停代理（外部控制开关）
+
 外部工具（Tasker、快捷方式、adb）可经 intent 启停代理。默认关闭，需在 设置 → 自动化 打开「允许外部应用控制」，否则一律静默返回 `RESULT_CANCELED`；开关只作用于下面四个导出 action，磁贴、通知等界面入口不受影响。
 
 - `top.yukonga.mishka.action.START_PROXY`
@@ -68,7 +70,24 @@ adb shell am start -a top.yukonga.mishka.action.TOGGLE_PROXY \
     -n top.yukonga.mishka/.ExternalControlActivity
 ```
 
-跳板不显示界面，也不会把 Mishka 带到前台；是否已在运行、订阅是否可用等判定与界面按钮一致。
+跳板不显示界面，也不会把 Mishka 带到前台；是否已在运行、订阅是否可用等判定与界面按钮一致。成功/已在运行/本就停止返回 `RESULT_OK`，过渡忙、无订阅或缺 VPN 授权返回 `RESULT_CANCELED`。
+
+### 深链导入订阅
+
+浏览器或其他应用用 `clash://` / `clashmeta://` 打开，预填添加订阅表单，用户确认保存后才真正导入：
+
+```
+clash://install-config?url=<http(s) 订阅链接>&name=<可选名称>&update-interval=<可选更新间隔>
+```
+
+### 更新指定订阅
+
+广播触发单个订阅更新（按订阅 UUID 定位），不受上面的外部控制开关约束：
+
+```bash
+adb shell am broadcast -a top.yukonga.mishka.action.PROFILE_REQUEST_UPDATE \
+    -d uuid://<订阅 UUID>
+```
 
 ## 构建
 
