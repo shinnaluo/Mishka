@@ -498,6 +498,10 @@
     <string name="network_external_controller">External Controller</string>
     <string name="network_bind_address">Bind Address</string>
     <string name="network_log_level">Log Level</string>
+    <string name="network_private_dns_link">Private DNS link</string>
+    <string name="network_private_dns_link_summary">Turn system Private DNS off while the proxy runs, restore it after disconnect</string>
+    <string name="network_private_dns_link_host">Private DNS hostname</string>
+    <string name="network_private_dns_link_host_empty">Not set, restore the previous value</string>
     <string name="network_dns">DNS</string>
     <string name="network_dns_enable">Enable DNS</string>
     <string name="network_dns_use_hosts">Use Hosts</string>

@@ -24,6 +24,7 @@ import top.yukonga.mishka.platform.StorageKeys
 import top.yukonga.mishka.platform.SystemDnsObserver
 import top.yukonga.mishka.platform.initToastPlatform
 import top.yukonga.mishka.service.NotificationHelper
+import top.yukonga.mishka.service.PrivateDnsLinker
 import top.yukonga.mishka.service.ProfileFileOps
 import top.yukonga.mishka.service.ProfileUpdateScheduler
 import top.yukonga.mishka.service.RootTriggerService
@@ -38,6 +39,7 @@ class MishkaApplication : Application() {
     // 自动更新闹钟随 imported 表对账，进程一起就接上（后台服务拉起的进程同样需要）
     private val updateScheduler: ProfileUpdateScheduler by inject()
     private val appFunctionsController: AppFunctionsController by inject()
+    private val storage: PlatformStorage by inject()
     private val appScope: CoroutineScope by inject()
 
     override fun onCreate() {
@@ -67,6 +69,7 @@ class MishkaApplication : Application() {
             }
         }
         updateScheduler.start()
+        PrivateDnsLinker.start(this, storage, appScope)
         ensureAppTriggerService()
         appFunctionsController.syncEnabledState()
 

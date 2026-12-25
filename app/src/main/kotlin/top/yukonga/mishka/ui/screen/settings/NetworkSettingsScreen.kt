@@ -27,6 +27,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.yukonga.mishka.R
 import top.yukonga.mishka.domain.model.ConfigurationOverride
 import top.yukonga.mishka.domain.model.DnsOverride
+import top.yukonga.mishka.platform.PlatformStorage
+import top.yukonga.mishka.platform.StorageKeys
 import top.yukonga.mishka.platform.showToast
 import top.yukonga.mishka.ui.component.AdaptiveTopAppBar
 import top.yukonga.mishka.ui.component.BackNavigationIcon
@@ -52,11 +54,13 @@ import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
 fun NetworkSettingsScreen(
     viewModel: NetworkSettingsViewModel,
+    storage: PlatformStorage? = null,
     onBack: () -> Unit = {},
 ) {
     val uiState by viewModel.state.collectAsStateWithLifecycle()
@@ -69,6 +73,14 @@ fun NetworkSettingsScreen(
 
     fun updateDns(transform: (DnsOverride) -> DnsOverride) {
         viewModel.updateDns(transform)
+    }
+
+    // 私人 DNS 联动：存在应用自己的偏好里，不参与订阅覆写
+    var linkEnabled by remember(storage) {
+        mutableStateOf(storage?.getString(StorageKeys.PRIVATE_DNS_LINK_ENABLED, "false") == "true")
+    }
+    var linkHost by remember(storage) {
+        mutableStateOf(storage?.getString(StorageKeys.PRIVATE_DNS_LINK_HOST, "").orEmpty())
     }
 
     // 端口编辑 Dialog 状态（setter 在 open 时绑定）
@@ -217,6 +229,41 @@ fun NetworkSettingsScreen(
                             LogLevelPreference(
                                 value = uiState.logLevel,
                                 onValueChange = { v -> updateTop { it.copy(logLevel = v) } },
+                            )
+                        },
+                    ),
+                )
+
+                item { SmallTitle(text = stringResource(R.string.network_private_dns_link)) }
+                groupedCardItems(
+                    keyPrefix = "private_dns_link",
+                    items = listOf(
+                        CardItem("enable") {
+                            SwitchPreference(
+                                title = stringResource(R.string.network_private_dns_link),
+                                summary = stringResource(R.string.network_private_dns_link_summary),
+                                checked = linkEnabled,
+                                onCheckedChange = { v ->
+                                    linkEnabled = v
+                                    storage?.putString(StorageKeys.PRIVATE_DNS_LINK_ENABLED, v.toString())
+                                },
+                            )
+                        },
+                        CardItem("host") {
+                            val hostTitle = stringResource(R.string.network_private_dns_link_host)
+                            ArrowPreference(
+                                title = hostTitle,
+                                summary = linkHost.ifBlank {
+                                    stringResource(R.string.network_private_dns_link_host_empty)
+                                },
+                                onClick = {
+                                    openStringDialog(hostTitle, linkHost) { v ->
+                                        val value = v?.trim().orEmpty()
+                                        linkHost = value
+                                        storage?.putString(StorageKeys.PRIVATE_DNS_LINK_HOST, value)
+                                    }
+                                },
+                                enabled = linkEnabled,
                             )
                         },
                     ),

@@ -429,6 +429,7 @@ fun AppNavigation(
             is Route.NetworkSettings -> networkSettingsViewModel?.let {
                 NetworkSettingsScreen(
                     viewModel = it,
+                    storage = storage,
                     onBack = onPop,
                 )
             }

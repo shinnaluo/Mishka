@@ -138,6 +138,13 @@ object StorageKeys {
     const val HIDE_TASK_CARD = "hide_task_card"
 
     // WebDAV 备份
+    // 私人 DNS 联动：代理运行时关掉系统私人 DNS，断开后按配置恢复
+    const val PRIVATE_DNS_LINK_ENABLED = "private_dns_link_enabled"
+    const val PRIVATE_DNS_LINK_HOST = "private_dns_link_host"
+    const val PRIVATE_DNS_LINK_ACTIVE = "private_dns_link_active"
+    const val PRIVATE_DNS_LINK_SAVED_MODE = "private_dns_link_saved_mode"
+    const val PRIVATE_DNS_LINK_SAVED_SPECIFIER = "private_dns_link_saved_specifier"
+
     const val WEBDAV_URL = "webdav_url"
     const val WEBDAV_USERNAME = "webdav_username"
     const val WEBDAV_PASSWORD = "webdav_password"

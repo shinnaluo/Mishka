@@ -421,6 +421,10 @@
     <string name="network_external_controller">Внешний контроллер</string>
     <string name="network_bind_address">Адрес привязки</string>
     <string name="network_log_level">Уровень логирования</string>
+    <string name="network_private_dns_link">Связь с Private DNS</string>
+    <string name="network_private_dns_link_summary">Отключать системный Private DNS при работе прокси и восстанавливать после отключения</string>
+    <string name="network_private_dns_link_host">Имя хоста Private DNS</string>
+    <string name="network_private_dns_link_host_empty">Не задано, восстановить прежнее значение</string>
     <string name="network_dns">DNS</string>
     <string name="network_dns_enable">Включить DNS</string>
     <string name="network_dns_use_hosts">Использовать Hosts</string>

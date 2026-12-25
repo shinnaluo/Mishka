@@ -494,6 +494,10 @@
     <string name="network_external_controller">外部控制器</string>
     <string name="network_bind_address">繫結位址</string>
     <string name="network_log_level">日誌等級</string>
+    <string name="network_private_dns_link">私人 DNS 連動</string>
+    <string name="network_private_dns_link_summary">代理執行時關閉系統私人 DNS，中斷後自動還原</string>
+    <string name="network_private_dns_link_host">還原用的私人 DNS 位址</string>
+    <string name="network_private_dns_link_host_empty">未填寫，還原為原設定</string>
     <string name="network_dns">DNS</string>
     <string name="network_dns_enable">啟用 DNS</string>
     <string name="network_dns_use_hosts">使用 Hosts</string>
