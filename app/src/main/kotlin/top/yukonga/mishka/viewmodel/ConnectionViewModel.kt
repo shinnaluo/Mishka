@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import top.yukonga.mishka.domain.model.AppTrafficGroup
 import top.yukonga.mishka.domain.model.ConnectionInfo
 import top.yukonga.mishka.domain.repository.MihomoRepository
 import top.yukonga.mishka.util.SearchMatcher
@@ -19,6 +20,8 @@ import top.yukonga.mishka.util.SearchQuery
 @Immutable
 data class ConnectionUiState(
     val connections: ImmutableList<ConnectionInfo> = persistentListOf(),
+    // 按来源应用聚合的流量汇总，随连接列表一同派生，无额外订阅
+    val appGroups: ImmutableList<AppTrafficGroup> = persistentListOf(),
     val downloadTotal: Long = 0,
     val uploadTotal: Long = 0,
     val searchQuery: String = "",
@@ -84,6 +87,7 @@ class ConnectionViewModel : ViewModel() {
                 if (repository !== repo) return@collect
                 _uiState.value = _uiState.value.copy(
                     connections = response.connections.toPersistentList(),
+                    appGroups = aggregateByProcess(response.connections),
                     downloadTotal = response.downloadTotal,
                     uploadTotal = response.uploadTotal,
                 )
@@ -93,6 +97,32 @@ class ConnectionViewModel : ViewModel() {
 
     fun setSearchQuery(query: String) {
         _uiState.value = _uiState.value.copy(searchQuery = query)
+    }
+
+    /**
+     * 按来源进程（包名）聚合多条连接的上下行与连接数，按总流量降序。
+     * 进程为空的连接归入空键，由界面层显示为「未知应用」。
+     */
+    private fun aggregateByProcess(connections: List<ConnectionInfo>): ImmutableList<AppTrafficGroup> {
+        val uploadByProcess = HashMap<String, Long>()
+        val downloadByProcess = HashMap<String, Long>()
+        val countByProcess = HashMap<String, Int>()
+        for (conn in connections) {
+            val key = conn.metadata.process
+            uploadByProcess[key] = (uploadByProcess[key] ?: 0L) + conn.upload
+            downloadByProcess[key] = (downloadByProcess[key] ?: 0L) + conn.download
+            countByProcess[key] = (countByProcess[key] ?: 0) + 1
+        }
+        return uploadByProcess.keys.sortedByDescending {
+            (uploadByProcess[it] ?: 0L) + (downloadByProcess[it] ?: 0L)
+        }.map { key ->
+            AppTrafficGroup(
+                process = key,
+                upload = uploadByProcess[key] ?: 0L,
+                download = downloadByProcess[key] ?: 0L,
+                connectionCount = countByProcess[key] ?: 0,
+            )
+        }.toPersistentList()
     }
 
     fun filteredConnections(searchQuery: String = _uiState.value.searchQuery): ImmutableList<ConnectionInfo> {

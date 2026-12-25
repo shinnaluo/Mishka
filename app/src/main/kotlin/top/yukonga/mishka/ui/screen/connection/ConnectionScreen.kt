@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -50,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.yukonga.mishka.R
+import top.yukonga.mishka.domain.model.AppTrafficGroup
 import top.yukonga.mishka.domain.model.ConnectionInfo
 import top.yukonga.mishka.ui.component.AdaptiveTopAppBar
 import top.yukonga.mishka.ui.component.AppSymbols
@@ -93,6 +96,20 @@ fun ConnectionScreen(
     val scrollBehavior = MiuixScrollBehavior()
     var showCloseAllDialog by remember { mutableStateOf(false) }
     var searchExpanded by remember { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    // 包名 → 应用名解析缓存：连接列表每秒刷新，避免重复查 packageManager
+    val labelCache = remember { mutableStateMapOf<String, String>() }
+    val resolveLabel: (String) -> String = { process ->
+        if (process.isEmpty()) {
+            stringResource(R.string.connection_process_unknown)
+        } else {
+            labelCache[process] ?: runCatching {
+                val pm = context.packageManager
+                pm.getApplicationLabel(pm.getApplicationInfo(process, 0)).toString()
+            }.getOrDefault(process).also { labelCache[process] = it }
+        }
+    }
 
     // WS 订阅只在本页存续，理由见 startObserving
     DisposableEffect(viewModel) {
@@ -178,6 +195,20 @@ fun ConnectionScreen(
                             uploadTotal = uiState.uploadTotal,
                             downloadTotal = uiState.downloadTotal,
                         )
+                    }
+
+                    if (uiState.appGroups.isNotEmpty()) {
+                        item(key = "app_group_title", contentType = "title") {
+                            SmallTitle(text = stringResource(R.string.connection_app_group_title))
+                        }
+
+                        items(
+                            items = uiState.appGroups,
+                            key = { it.process.ifEmpty { "unknown" } },
+                            contentType = { "app_group" },
+                        ) { group ->
+                            AppTrafficItem(group = group, resolveLabel = resolveLabel)
+                        }
                     }
 
                     item(key = "connection_title", contentType = "title") {
@@ -360,6 +391,48 @@ private fun StatItem(label: String, value: String) {
             fontWeight = FontWeight.Medium,
             color = MiuixTheme.colorScheme.onSurface,
         )
+    }
+}
+
+/** 按应用聚合的一行：左侧应用名 + 连接数，右侧上下行流量。 */
+@Composable
+private fun AppTrafficItem(
+    group: AppTrafficGroup,
+    resolveLabel: (String) -> String,
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .padding(bottom = 12.dp),
+        insideMargin = PaddingValues(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = resolveLabel(group.process),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(R.string.connection_app_connections, group.connectionCount),
+                    fontSize = 12.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+            Text(
+                text = "↑ ${FormatUtils.formatBytes(group.upload)}  ↓ ${FormatUtils.formatBytes(group.download)}",
+                fontSize = 12.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
     }
 }
 

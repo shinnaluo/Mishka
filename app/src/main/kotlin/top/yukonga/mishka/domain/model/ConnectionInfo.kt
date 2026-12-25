@@ -23,6 +23,18 @@ data class ConnectionInfo(
     val metadata: ConnectionMetadata = ConnectionMetadata(),
 )
 
+/**
+ * 按来源应用聚合后的流量汇总：把同一进程（包名）名下的多条连接上下行累加，
+ * 供连接页做 per-app 流量排行；纯派生数据，不参与持久化。
+ */
+@Serializable
+data class AppTrafficGroup(
+    val process: String = "",
+    val upload: Long = 0,
+    val download: Long = 0,
+    val connectionCount: Int = 0,
+)
+
 @Serializable
 data class ConnectionMetadata(
     val network: String = "",

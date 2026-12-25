@@ -272,6 +272,9 @@
     <string name="connection_active">活跃连接</string>
     <string name="connection_upload_total">上行总量</string>
     <string name="connection_download_total">下行总量</string>
+    <string name="connection_app_group_title">按应用</string>
+    <string name="connection_process_unknown">未知应用</string>
+    <string name="connection_app_connections">%d 条连接</string>
 
     <!-- Log -->
     <string name="log_title">日志</string>

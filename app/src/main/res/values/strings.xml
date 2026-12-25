@@ -273,6 +273,9 @@
     <string name="connection_active">Active Connections</string>
     <string name="connection_upload_total">Upload Total</string>
     <string name="connection_download_total">Download Total</string>
+    <string name="connection_app_group_title">By App</string>
+    <string name="connection_process_unknown">Unknown App</string>
+    <string name="connection_app_connections">%d connections</string>
 
     <!-- Log -->
     <string name="log_title">Logs</string>

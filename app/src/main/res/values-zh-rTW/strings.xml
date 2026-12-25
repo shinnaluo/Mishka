@@ -272,6 +272,9 @@
     <string name="connection_active">作用中連線</string>
     <string name="connection_upload_total">上傳總量</string>
     <string name="connection_download_total">下載總量</string>
+    <string name="connection_app_group_title">依應用</string>
+    <string name="connection_process_unknown">未知應用</string>
+    <string name="connection_app_connections">%d 條連線</string>
 
     <!-- Log -->
     <string name="log_title">日誌</string>
