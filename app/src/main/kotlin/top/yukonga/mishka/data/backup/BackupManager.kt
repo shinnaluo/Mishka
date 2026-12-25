@@ -424,6 +424,8 @@ class BackupManager(
         )
         private val STRING_PREFS = setOf(
             StorageKeys.ACTIVE_PROFILE_UUID, StorageKeys.ACTIVE_PROFILE_NAME,
+            // 订阅的手动排序是持久化配置，换机恢复后不能退回默认顺序
+            StorageKeys.SUBSCRIPTION_ORDER,
             StorageKeys.AUTO_CONNECT_ON_LAUNCH, StorageKeys.SUBSCRIPTION_UPDATE_VIA_PROXY,
             StorageKeys.RESTART_AFTER_PROFILE_UPDATE, StorageKeys.WIFI_POLICY_ENABLED,
             StorageKeys.WIFI_POLICY_ACTION, StorageKeys.WIFI_POLICY_NOTIFY_SWITCH,
