@@ -14,7 +14,7 @@
 
 ## 简介
 
-上游为 [YuKongA/Mishka](https://github.com/YuKongA/Mishka)。本仓库保持原有架构（Compose + miuix 界面、Room/Ktor/Koin 数据层、内置 mihomo 内核），在此之上加了「按应用自动连接」、测速增强与通知信息补充，并把包体裁到约 37 MB（仅 `arm64-v8a`）。
+上游为 [YuKongA/Mishka](https://github.com/YuKongA/Mishka)。本仓库保持原有架构（Compose + miuix 界面、Room/Ktor/Koin 数据层、内置 mihomo 内核），在此之上加了「按应用自动连接」、测速增强与通知信息补充，并把包体裁到约 37 MB（仅 `arm64-v8a`）。上游的托管 Tailscale 会话与 AppFunctions 已在本分支合并保留（2026-12-25 同步 `89e5884`）。
 
 ## 相对上游的改动
 
