@@ -509,7 +509,7 @@ fun SettingsScreen(
         show = showPrivateDnsHostDialog,
         title = stringResource(R.string.network_private_dns_link_host),
         textState = privateDnsHostTextState,
-        placeholder = "a757696712.6.00p.net",
+        placeholder = "dns.example.com",
         onDismiss = { showPrivateDnsHostDialog = false },
         onConfirm = { value ->
             val cleaned = value.orEmpty().trim()

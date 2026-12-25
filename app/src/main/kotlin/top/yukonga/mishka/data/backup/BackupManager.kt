@@ -403,7 +403,12 @@ class BackupManager(
         private val PROFILE_UUID = Regex("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 
         // 只备份可跨设备恢复的偏好；允许列表同时限定键和值类型。
-        private val SET_PREFS = setOf(StorageKeys.WIFI_POLICY_SSIDS, StorageKeys.APP_PROXY_PACKAGES)
+        private val SET_PREFS = setOf(
+            StorageKeys.WIFI_POLICY_SSIDS,
+            StorageKeys.APP_PROXY_PACKAGES,
+            // 触发名单是本 fork 最值钱的一项配置：换机恢复后要能原样接着用，不能只留受代理名单
+            StorageKeys.APP_TRIGGER_PACKAGES,
+        )
         private val TAILSCALE_PREF_DEFAULTS = mapOf(
             StorageKeys.TAILSCALE_FEATURE_ENABLED to "false",
             StorageKeys.TAILSCALE_ENABLED to "false",
@@ -433,6 +438,14 @@ class BackupManager(
             StorageKeys.THEME_FLOATING_BOTTOM_BAR_STYLE, StorageKeys.THEME_PAGER_GESTURE_MODE,
             StorageKeys.THEME_DENSITY_SCALE, StorageKeys.NAV_RAIL_EXPANDED, StorageKeys.DYNAMIC_NOTIFICATION,
             StorageKeys.PREDICTIVE_BACK, StorageKeys.SWIPE_DISMISS, StorageKeys.HIDE_TASK_CARD,
+            // 按应用自动连接：开关本身与关闭倒计时
+            StorageKeys.APP_TRIGGER_ROOT_ENABLED, StorageKeys.APP_TRIGGER_CLOSE_DELAY_SEC,
+            // 测速偏好
+            StorageKeys.SPEEDTEST_URL, StorageKeys.SPEEDTEST_TIMEOUT_MS,
+            // 私人 DNS 联动：只备份用户的配置（开关 + 域名），
+            // 不备份 PRIVATE_DNS_LINK_ACTIVE / SAVED_MODE / SAVED_SPECIFIER 这类运行时状态，
+            // 它们描述的是「本机此刻把系统 DNS 改成了什么」，跨设备恢复会写坏新机的系统设置
+            StorageKeys.PRIVATE_DNS_LINK_ENABLED, StorageKeys.PRIVATE_DNS_LINK_HOST,
         ) + TAILSCALE_PREF_DEFAULTS.keys
     }
 }
