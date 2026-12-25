@@ -862,6 +862,10 @@ class RootTriggerService : Service() {
         scanned: Boolean = true,
         startHint: Boolean = false,
     ) {
+        // 功能已被关闭（开关关掉 / ACTION_STOP）时，挂起的补扫、启动重试协程可能在服务
+        // 停摆前醒来；此时直接返回，不能再下发启动指令，否则关掉开关后代理又被排队的
+        // 旧重试重新拉起。事件流 / 心跳循环入口都查过 enabled，这里补上 decide 通路。
+        if (!enabled()) return
         val watched = watchedPackages()
         // 关闭判定：只靠 oom_score_adj 区分不出「用户真的在用」和「后台服务撑着」：
         // 前台服务同样是 adj 200，Termux / 推送 / 下载类应用能让判定永远为“在用”。
