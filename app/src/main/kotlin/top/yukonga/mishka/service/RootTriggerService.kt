@@ -1043,7 +1043,7 @@ class RootTriggerService : Service() {
 
     private fun closeGuardIntent(): PendingIntent = PendingIntent.getBroadcast(
         this,
-        CLOSE_GUARD_REQUEST,
+        AppTriggerCloseGuardReceiver.CLOSE_GUARD_REQUEST,
         Intent(this, AppTriggerCloseGuardReceiver::class.java)
             .setAction(AppTriggerCloseGuardReceiver.ACTION_CLOSE_GUARD),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -1180,7 +1180,6 @@ class RootTriggerService : Service() {
 
         /** 关闭保险的触发延迟：留出足够的正常关闭时间，只在「关不掉」时才动手 */
         private const val CLOSE_GUARD_DELAY_MS = 15_000L
-        private const val CLOSE_GUARD_REQUEST = 51235
 
         /**
          * 事件流命令。标签用 tag:* 显式给全等级，并加引号避免被 shell 当通配符展开；
