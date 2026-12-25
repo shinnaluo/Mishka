@@ -47,6 +47,16 @@ object StatusColors {
         else -> danger
     }
 
+    /** 丢包率语义（百分比）：null=未测、0=干净、<8=偶发、>=8=明显影响体感 */
+    @Composable
+    @ReadOnlyComposable
+    fun loss(percent: Int?): Color = when {
+        percent == null -> neutral
+        percent <= 0 -> healthy
+        percent < 8 -> warning
+        else -> danger
+    }
+
     @Composable
     @ReadOnlyComposable
     fun runState(state: RunState): Color = when (state) {

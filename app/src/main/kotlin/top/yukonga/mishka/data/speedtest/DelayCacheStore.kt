@@ -11,6 +11,8 @@ data class DelaySnapshot(
     val savedAt: Long = 0L,
     val delays: Map<String, Int> = emptyMap(),
     val tcpDelays: Map<String, Int> = emptyMap(),
+    // 丢包率百分比，键是节点名；缺省空表，老快照照样能读
+    val lossRates: Map<String, Int> = emptyMap(),
 )
 
 object DelayCacheStore {

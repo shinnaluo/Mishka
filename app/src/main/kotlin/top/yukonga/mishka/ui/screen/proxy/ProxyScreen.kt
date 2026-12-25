@@ -188,6 +188,7 @@ fun ProxyScreen(
         onCancelGroupDelay = { groupName -> viewModel?.cancelGroupDelayTest(groupName) },
         onTestGroupTcp = { groupName -> viewModel?.testGroupTcpDelay(groupName) },
         onTestAndPickBest = { groupName -> viewModel?.testGroupAndSelectBest(groupName) },
+        onTestLossAndPickBest = { groupName -> viewModel?.testGroupLossAndSelectBest(groupName) },
         onUnfixProxy = { groupName -> viewModel?.unfixProxy(groupName) },
         onUpdateSortOption = { viewModel?.updateSortOption(it) },
         onUpdateSingleColumn = { viewModel?.updateSingleColumn(it) },
@@ -210,6 +211,7 @@ private fun ProxyScreenContent(
     onCancelGroupDelay: (String) -> Unit = {},
     onTestGroupTcp: (String) -> Unit = {},
     onTestAndPickBest: (String) -> Unit = {},
+    onTestLossAndPickBest: (String) -> Unit = {},
     onUnfixProxy: (String) -> Unit = {},
     onUpdateSortOption: (Int) -> Unit = {},
     onUpdateSingleColumn: (Boolean) -> Unit = {},
@@ -714,6 +716,7 @@ private fun ProxyScreenContent(
                                             type = selectedGroup.nodeTypes[proxyName] ?: "",
                                             delay = selectedGroup.delays[proxyName],
                                             tcpDelay = uiState.tcpDelays[proxyName],
+                                            lossRate = uiState.lossRates[proxyName],
                                             isSelected = proxyName == selectedGroup.now,
                                             isFixed = proxyName == selectedGroup.fixed,
                                             isSelectable = selectedGroup.isSelectable,
@@ -892,6 +895,7 @@ private fun ProxyScreenContent(
                                                 testingNodes = uiState.testingNodes,
                                                 tcpDelays = uiState.tcpDelays,
                                                 testingTcpNodes = uiState.testingTcpNodes,
+                                                lossRates = uiState.lossRates,
                                                 onTestNodeDelay = onTestNodeDelayStable,
                                                 onTestNodeTcp = onTestNodeTcp,
                                                 onSelect = onSelectThisGroup,
@@ -941,12 +945,14 @@ private fun ProxyScreenContent(
             )
         }
         val pickBestLabel = stringResource(R.string.proxy_test_and_select_best)
+        val pickLossBestLabel = stringResource(R.string.proxy_test_loss_and_select_best)
         val moreEntries = remember(
             singleColumn,
             showGroupIcons,
             singleColumnLabel,
             showGroupIconsLabel,
             pickBestLabel,
+            pickLossBestLabel,
             selectedGroupName,
             groups,
         ) {
@@ -974,6 +980,15 @@ private fun ProxyScreenContent(
                             onClick = {
                                 val target = selectedGroupName ?: groups.firstOrNull()?.name
                                 if (target != null) onTestAndPickBest(target)
+                            },
+                        ),
+                        // 烂线路上按延迟挑容易挑到「近但丢包」的节点，这一项按丢包挑
+                        DropdownItem(
+                            text = pickLossBestLabel,
+                            selected = false,
+                            onClick = {
+                                val target = selectedGroupName ?: groups.firstOrNull()?.name
+                                if (target != null) onTestLossAndPickBest(target)
                             },
                         ),
                     ),
@@ -1281,6 +1296,7 @@ private fun ProxyNodeRow(
     testingNodes: ImmutableSet<String> = persistentSetOf(),
     tcpDelays: ImmutableMap<String, Int> = persistentMapOf(),
     testingTcpNodes: ImmutableSet<String> = persistentSetOf(),
+    lossRates: ImmutableMap<String, Int> = persistentMapOf(),
     onTestNodeDelay: (String, String) -> Unit = { _, _ -> },
     onTestNodeTcp: (String, String) -> Unit = { _, _ -> },
     onSelect: (String) -> Unit,
@@ -1297,6 +1313,7 @@ private fun ProxyNodeRow(
                     type = nodeType,
                     delay = delay,
                     tcpDelay = tcpDelays[proxyName],
+                    lossRate = lossRates[proxyName],
                     isSelected = isSelected,
                     isFixed = proxyName == group.fixed,
                     isSelectable = group.isSelectable,
@@ -1372,6 +1389,7 @@ private fun ProxyNodeCard(
     type: String,
     delay: Int?,
     tcpDelay: Int? = null,
+    lossRate: Int? = null,
     isSelected: Boolean,
     isFixed: Boolean,
     isSelectable: Boolean,
@@ -1499,20 +1517,42 @@ private fun ProxyNodeCard(
 
             Spacer(Modifier.height(6.dp))
 
-            if (type.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .squircleBackground(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f), 3.dp)
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = type,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
+            if (type.isNotEmpty() || lossRate != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (type.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .squircleBackground(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f), 3.dp)
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = type,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                    }
+                    // 测过丢包才显示；烂线路上这个数字比延迟更能说明体感
+                    if (lossRate != null) {
+                        if (type.isNotEmpty()) Spacer(Modifier.width(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .squircleBackground(StatusColors.loss(lossRate).copy(alpha = 0.12f), 3.dp)
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "$lossRate%",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                                color = StatusColors.loss(lossRate),
+                            )
+                        }
+                    }
                 }
             }
         }

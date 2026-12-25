@@ -194,6 +194,7 @@
     <string name="proxy_delay_unsupported">不支持</string>
     <string name="proxy_delay_refused">被拒绝</string>
     <string name="proxy_test_and_select_best">测速并选最优</string>
+    <string name="proxy_test_loss_and_select_best">测丢包并选最优</string>
     <string name="proxy_delay_failed">测速失败</string>
     <string name="proxy_sort_title">排序</string>
     <string name="proxy_sort_default">默认</string>

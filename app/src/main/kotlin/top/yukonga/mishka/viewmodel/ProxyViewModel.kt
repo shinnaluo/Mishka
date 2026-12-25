@@ -81,6 +81,8 @@ data class ProxyUiState(
     val tcpDelays: ImmutableMap<String, Int> = persistentMapOf(),
     val testingTcpGroups: ImmutableSet<String> = persistentSetOf(),
     val testingTcpNodes: ImmutableSet<String> = persistentSetOf(),
+    // 丢包率百分比（0~100），键是节点名；只有「测丢包」跑过的节点才有值
+    val lossRates: ImmutableMap<String, Int> = persistentMapOf(),
     val error: String = "",
     // mihomo 出站模式，小写；取不到配置时为空串
     val mode: String = "",
@@ -136,6 +138,7 @@ class ProxyViewModel(
     // 上一次测速结果：重启后先兜住空白的延迟列，换网络或换订阅立即作废
     private var cachedDelays: Map<String, Int> = emptyMap()
     private var cachedTcpDelays: Map<String, Int> = emptyMap()
+    private var cachedLossRates: Map<String, Int> = emptyMap()
 
     init {
         val uuid = getActiveUuid()
@@ -143,7 +146,11 @@ class ProxyViewModel(
         if (uuid != null && snapshot.uuid == uuid) {
             cachedDelays = snapshot.delays
             cachedTcpDelays = snapshot.tcpDelays
-            _uiState.value = _uiState.value.copy(tcpDelays = snapshot.tcpDelays.toPersistentMap())
+            cachedLossRates = snapshot.lossRates
+            _uiState.value = _uiState.value.copy(
+                tcpDelays = snapshot.tcpDelays.toPersistentMap(),
+                lossRates = snapshot.lossRates.toPersistentMap(),
+            )
         }
         viewModelScope.launch {
             networkChanges().collect { onNetworkChanged() }
@@ -154,10 +161,12 @@ class ProxyViewModel(
     private fun onNetworkChanged() {
         cachedDelays = emptyMap()
         cachedTcpDelays = emptyMap()
+        cachedLossRates = emptyMap()
         DelayCacheStore.clear(storage)
         _uiState.value = _uiState.value.copy(
             groups = _uiState.value.groups.map { it.copy(delays = persistentMapOf()) }.toPersistentList(),
             tcpDelays = persistentMapOf(),
+            lossRates = persistentMapOf(),
         )
     }
 
@@ -656,12 +665,15 @@ class ProxyViewModel(
         val uuid = getActiveUuid() ?: return
         val merged = LinkedHashMap<String, Int>()
         val mergedTcp = LinkedHashMap<String, Int>(cachedTcpDelays)
+        val mergedLoss = LinkedHashMap<String, Int>(cachedLossRates)
         groups.forEach { group ->
             group.delays.forEach { (name, delay) -> if (delay > 0) merged[name] = delay }
         }
         _uiState.value.tcpDelays.forEach { (name, delay) -> if (delay > 0) mergedTcp[name] = delay }
+        _uiState.value.lossRates.forEach { (name, loss) -> mergedLoss[name] = loss }
         cachedDelays = merged
         cachedTcpDelays = mergedTcp
+        cachedLossRates = mergedLoss
         DelayCacheStore.write(
             storage,
             DelaySnapshot(
@@ -669,8 +681,134 @@ class ProxyViewModel(
                 savedAt = System.currentTimeMillis(),
                 delays = merged,
                 tcpDelays = mergedTcp,
+                lossRates = mergedLoss,
             ),
         )
+    }
+
+    /**
+     * 测丢包并选最优。
+     *
+     * 烂线路上丢包比延迟更能决定体感：80ms 但两成丢包的节点，实际还不如 200ms 一点不丢的。
+     * 对组内每个节点打 [LOSS_PROBE_COUNT] 次探测，按失败次数算丢包率，再在「丢包最低」的
+     * 那一档里挑延迟最低的节点选中。探测走内核 delay 接口，与逐节点测速同一条通路。
+     */
+    fun testGroupLossAndSelectBest(group: String) {
+        val repo = repository ?: return
+        val scope = delayScope ?: return
+        val target = groupOf(group) ?: return
+        if (!target.isSelectable || target.all.isEmpty()) return
+        if (group in _uiState.value.testingGroups) return
+        _uiState.value = _uiState.value.copy(
+            testingGroups = (_uiState.value.testingGroups + group).toPersistentSet(),
+        )
+
+        var job: Job? = null
+        job = scope.launch {
+            try {
+                val gate = Semaphore(GROUP_TEST_CONCURRENCY)
+                val probes = coroutineScope {
+                    target.all.map { name ->
+                        async {
+                            val provider = providerProbes[name]
+                            val url = resolveTestUrl(target, provider)
+                            val expected = provider?.expectedStatus ?: target.expectedStatus
+                            name to gate.withPermit {
+                                probeLoss(repo, name, url, expected, provider)
+                            }
+                        }
+                    }.map { it.await() }.toMap()
+                }
+                if (repository !== repo) return@launch
+                applyLossProbes(group, probes)
+                val best = probes.entries
+                    .filter { it.value.meanDelay > 0 }
+                    .minWithOrNull(
+                        compareBy<Map.Entry<String, LossProbe>>(
+                            { it.value.loss },
+                            { it.value.meanDelay },
+                        )
+                    )
+                    ?.key
+                if (best != null) applySelection(repo, group, best)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Loss test failed", e)
+            } finally {
+                if (groupTestJobs[group] === job) {
+                    groupTestJobs.remove(group)
+                    if (repository === repo) {
+                        _uiState.value = _uiState.value.copy(
+                            testingGroups = (_uiState.value.testingGroups - group).toPersistentSet(),
+                        )
+                    }
+                }
+            }
+        }
+        groupTestJobs[group] = job
+    }
+
+    private data class LossProbe(val loss: Int, val meanDelay: Int)
+
+    /** 连续探测同一节点：失败按丢包计，成功值取平均作为该节点这一轮的延迟。 */
+    private suspend fun probeLoss(
+        repo: MihomoRepository,
+        name: String,
+        testUrl: String,
+        expectedStatus: String,
+        provider: ProviderProbe?,
+    ): LossProbe {
+        var failed = 0
+        var delaySum = 0L
+        var ok = 0
+        repeat(LOSS_PROBE_COUNT) { index ->
+            if (index > 0) delay(LOSS_PROBE_GAP_MS)
+            val outcome = if (provider != null) {
+                repo.getProviderProxyDelay(
+                    provider = provider.name,
+                    name = name,
+                    testUrl = testUrl,
+                    timeout = LOSS_PROBE_TIMEOUT_MS,
+                    expectedStatus = expectedStatus,
+                )
+            } else {
+                repo.getProxyDelay(
+                    name = name,
+                    testUrl = testUrl,
+                    timeout = LOSS_PROBE_TIMEOUT_MS,
+                    expectedStatus = expectedStatus,
+                )
+            }
+            val value = outcome.getOrNull()?.delay ?: 0
+            if (value > 0) {
+                ok++
+                delaySum += value
+            } else {
+                failed++
+            }
+        }
+        return LossProbe(
+            loss = failed * 100 / LOSS_PROBE_COUNT,
+            meanDelay = if (ok > 0) (delaySum / ok).toInt() else DelayResult.FAILED,
+        )
+    }
+
+    /** 丢包率与这一轮的平均延迟一起落到状态与缓存，页面上立刻能看到数字。 */
+    private fun applyLossProbes(group: String, probes: Map<String, LossProbe>) {
+        val losses = probes.mapValues { it.value.loss }
+        val delays = probes.mapValues { it.value.meanDelay }
+        val updatedGroups = _uiState.value.groups.map { current ->
+            if (current.name != group) return@map current
+            current.copy(
+                delays = (current.delays + delays.filterKeys { it in current.all }).toPersistentMap(),
+            )
+        }.toPersistentList()
+        _uiState.value = _uiState.value.copy(
+            groups = updatedGroups,
+            lossRates = (_uiState.value.lossRates + losses).toPersistentMap(),
+        )
+        persistDelays(updatedGroups)
     }
 
     /** 测速并选最优：测完把组切到延迟最低的节点，省掉逐个数数字挑节点的步骤。 */
@@ -796,6 +934,12 @@ class ProxyViewModel(
         // 并发上限：组测速 8，手点单节点 6（探针是廉价 HTTP 请求，再高内核会排队反而更慢）
         private const val GROUP_TEST_CONCURRENCY = 8
         private const val NODE_TEST_CONCURRENCY = 6
+
+        // 丢包探测：每个节点打 8 发（12.5% 一档），失败即计入丢包；单发超时压到 1.5 秒，
+        // 整组几十个节点也不至于等到没耐心
+        private const val LOSS_PROBE_COUNT = 8
+        private const val LOSS_PROBE_TIMEOUT_MS = 1_500
+        private const val LOSS_PROBE_GAP_MS = 60L
         private const val TAG = "ProxyViewModel"
     }
 
