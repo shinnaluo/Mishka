@@ -957,6 +957,9 @@ class RootTriggerService : Service() {
                     Log.w(TAG, "start failed: ${failure.javaClass.simpleName}", failure)
                     startIssuedAt = 0L
                     detectedAt = 0L
+                    // 失败时内核并未起来，启动冷却时间戳一并清掉：否则 1 秒后的补试
+                    // 会被 START_COOLDOWN_MS 挡在冷却窗口内，重试等于没有发出。
+                    lastStartAttemptAt = 0L
                     scheduleStartRetry()
                 }
 
