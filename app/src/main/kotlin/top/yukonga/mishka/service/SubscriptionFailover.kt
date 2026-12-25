@@ -56,6 +56,7 @@ object SubscriptionFailover {
         target: Subscription,
     ) {
         repository.setActive(target.id)
-        controller.restartWhenReady(target.id)
+        // 上游把重启入口改成无参（内部自己读当前 active 订阅），这里跟着改
+        controller.restartWhenReady()
     }
 }
