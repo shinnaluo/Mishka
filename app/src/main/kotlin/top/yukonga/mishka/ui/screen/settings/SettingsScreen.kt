@@ -25,10 +25,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -70,6 +74,7 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun SettingsScreen(
     modifier: Modifier = Modifier,
@@ -92,6 +97,8 @@ fun SettingsScreen(
     onHideTaskCardChange: ((Boolean) -> Unit)? = null,
     allowLan: Boolean = false,
     onAllowLanChange: ((Boolean) -> Unit)? = null,
+    tailscaleEnabled: Boolean = false,
+    onTailscaleEnabledChange: (Boolean) -> Unit = {},
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     var isAutoStartEnabled by remember {
@@ -167,6 +174,8 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
                 .horizontalCutoutPadding()
+                .semantics { testTagsAsResourceId = true }
+                .testTag("settings_list")
                 .scrollEndHaptic()
                 .overScrollVertical(scrollBehavior)
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -273,6 +282,14 @@ fun SettingsScreen(
                 keyPrefix = "settings_general",
                 outerBottomPadding = 12.dp,
                 items = buildList {
+                    add(CardItem("tailscale") {
+                        SwitchPreference(
+                            title = stringResource(R.string.tailscale_settings_title),
+                            summary = stringResource(R.string.settings_tailscale_summary),
+                            checked = tailscaleEnabled,
+                            onCheckedChange = onTailscaleEnabledChange,
+                        )
+                    })
                     if (onHideTaskCardChange != null) {
                         add(CardItem("hideTaskCard") {
                             SwitchPreference(

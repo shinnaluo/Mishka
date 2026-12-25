@@ -5,6 +5,7 @@ import org.koin.core.module.Module
 import org.koin.dsl.module
 import top.yukonga.mishka.data.backup.BackupManager
 import top.yukonga.mishka.data.database.getAppDatabase
+import top.yukonga.mishka.platform.AppFunctionsController
 import top.yukonga.mishka.platform.AppListProvider
 import top.yukonga.mishka.platform.BootStartManager
 import top.yukonga.mishka.platform.NetworkChangeSignal
@@ -30,6 +31,7 @@ val androidPlatformModule: Module = module {
     // 物理网络切换信号（供测速缓存失效用），与 MishkaApplication 的 DNS 观察互不干扰
     single { SystemDnsObserver(androidContext()) }
     single { NetworkChangeSignal(get()) }
+    single { AppFunctionsController(androidContext(), get(), get()) }
     single { BackupManager(androidContext(), get(), get(), get(), get()) }
     single { ProfileUpdateScheduler(androidContext(), get(), get()) }
 }

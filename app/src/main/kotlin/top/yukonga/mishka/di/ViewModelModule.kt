@@ -17,6 +17,7 @@ import top.yukonga.mishka.viewmodel.NetworkSettingsViewModel
 import top.yukonga.mishka.viewmodel.ProviderViewModel
 import top.yukonga.mishka.viewmodel.ProxyViewModel
 import top.yukonga.mishka.viewmodel.SubscriptionViewModel
+import top.yukonga.mishka.viewmodel.TailscaleSettingsViewModel
 
 /**
  * ViewModel 装配。单 Activity 应用，ViewModel 生命周期与进程一致，用 single；
@@ -47,9 +48,10 @@ val viewModelModule = module {
     }
     single { AppProxyViewModel(get(), get(), get()) }
     single { NetworkSettingsViewModel(get()) }
+    single { TailscaleSettingsViewModel(get(), get()) }
     single { MetaSettingsViewModel(get()) }
     single { ExternalControlViewModel(get()) }
-    single { AutomationViewModel(get()) }
+    single { AutomationViewModel(get(), get()) }
     single { LogViewModel() }
     single { ProviderViewModel() }
     single { ConnectionViewModel() }

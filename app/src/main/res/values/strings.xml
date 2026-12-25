@@ -1,5 +1,6 @@
 <resources>
     <string name="app_name" translatable="false">Mishka</string>
+    <string name="appfunctions_display_description">Control VPN proxy state, Tailscale mesh, routing mode, per-app proxy rules, and proxy groups</string>
 
     <!-- Notification Channels -->
     <string name="channel_vpn_name">VPN Service Status</string>
@@ -12,10 +13,6 @@
     <string name="channel_wifi_policy_service_desc">Internal monitor service for Wi-Fi auto switching</string>
     <string name="channel_wifi_policy_event_name">Wi-Fi Auto Switch Events</string>
     <string name="channel_wifi_policy_event_desc">Notifications when Wi-Fi auto switch changes proxy state</string>
-    <string name="channel_app_trigger_name">Connect by App</string>
-    <string name="channel_app_trigger_desc">Internal service that watches the listed apps; notifications are silent</string>
-    <string name="channel_app_trigger_status_name">Connect by App service</string>
-    <string name="channel_app_trigger_status_desc">Ongoing status notification for Connect by App (silent, no heads-up)</string>
 
     <!-- VPN Notifications -->
     <string name="notification_loading">Starting…</string>
@@ -23,11 +20,6 @@
     <string name="notification_running_content">VPN connected</string>
     <string name="notification_wifi_policy_title">Wi-Fi Auto Switch</string>
     <string name="notification_wifi_policy_service_content">Waiting for Wi-Fi changes</string>
-    <string name="notification_app_trigger_title">Connect by App</string>
-    <string name="notification_app_trigger_service_content">Watching the process state of the listed apps</string>
-    <string name="notification_app_trigger_waiting_root">Waiting for root: allow Mishka in Magisk / KernelSU</string>
-    <string name="notification_app_trigger_last_start">Last start: detect %1$s + core %2$s</string>
-    <string name="notification_app_trigger_need_vpn">VPN permission needed: open Mishka and connect once</string>
     <string name="notification_wifi_policy_stop_enter">Matched Wi-Fi, proxy service stopped</string>
     <string name="notification_wifi_policy_stop_leave">Left matched Wi-Fi, proxy service restarted</string>
     <string name="notification_wifi_policy_direct_enter">Matched Wi-Fi, switched to Direct mode</string>
@@ -71,12 +63,13 @@
     <string name="error_vpn_no_selected_apps">Select at least one installed app other than Mishka before starting VPN.</string>
     <string name="error_generic_start_failed">Start failed: %1$s</string>
     <string name="error_foreground_failed">Failed to start foreground service: %1$s</string>
-    <string name="error_no_active_profile">No active subscription. Please import a subscription before starting the proxy.</string>
+    <string name="error_no_active_profile">Import a subscription or enable Tailscale to start the VPN.</string>
 
     <!-- Navigation -->
     <string name="nav_home">Home</string>
     <string name="nav_proxy">Proxy</string>
     <string name="nav_subscription">Subscriptions</string>
+    <string name="nav_tailscale">Mesh</string>
     <string name="nav_settings">Settings</string>
 
     <!-- Common -->
@@ -110,6 +103,10 @@
     <string name="home_starting">Starting</string>
     <string name="home_restarting">Restarting</string>
     <string name="home_running">Running</string>
+    <string name="home_tailscale_running">Tailscale running</string>
+    <string name="home_subscription_with_tailscale">Proxy + Mesh</string>
+    <string name="home_tailscale_split">Only tailnet and configured subnets use the VPN</string>
+    <string name="home_tailscale_exit_node">Exit node: %1$s</string>
     <string name="home_stopping">Stopping</string>
     <string name="home_stopped">Stopped</string>
     <string name="home_mode">Proxy Mode</string>
@@ -169,9 +166,9 @@
 
     <!-- Home - Bottom Cards -->
     <string name="home_subscription">Subscription</string>
-    <string name="home_app_process">App process</string>
-    <string name="home_cpu_one_core">CPU · 1 core</string>
-    <string name="home_memory_pss">Memory · PSS</string>
+    <string name="home_app_usage">Usage</string>
+    <string name="home_cpu">CPU</string>
+    <string name="home_memory">Memory</string>
     <string name="home_used">Used</string>
     <string name="home_total">Total</string>
     <string name="home_subscription_provider_traffic">Proxy Providers</string>
@@ -192,11 +189,7 @@
     <string name="proxy_mode_global_hint">Global mode is active: only the GLOBAL group routes traffic. Selections in other groups take effect after switching back to rule mode.</string>
     <string name="proxy_single_column">Single Column</string>
     <string name="proxy_show_group_icons">Show Icons</string>
-    <string name="proxy_timeout">Timeout</string>
-    <string name="proxy_delay_unsupported">Not supported</string>
-    <string name="proxy_delay_refused">Refused</string>
-    <string name="proxy_test_and_select_best">Test and pick fastest</string>
-    <string name="proxy_test_loss_and_select_best">Test packet loss and pick best</string>
+    <string name="proxy_timeout">Timeout</string>
     <string name="proxy_delay_failed">Test failed</string>
     <string name="proxy_sort_title">Sort</string>
     <string name="proxy_sort_default">Default</string>
@@ -204,7 +197,6 @@
     <string name="proxy_sort_delay">Latency</string>
     <string name="proxy_sort_reverse">Reverse</string>
     <string name="proxy_test_group_delay">Test latency</string>
-    <string name="proxy_test_group_tcp">Test TCP handshake</string>
     <string name="proxy_cancel_test">Cancel test</string>
     <string name="proxy_test_node_delay">Test node delay</string>
     <string name="proxy_fixed">Fixed to this node</string>
@@ -329,8 +321,86 @@
     <string name="settings_title">Settings</string>
     <string name="settings_network">Network</string>
     <string name="settings_general">General</string>
+    <string name="settings_tailscale_summary">Show the Tailscale page and enable Tailscale features</string>
     <string name="settings_vpn_settings">VPN Settings</string>
     <string name="settings_vpn_summary">Bypass private network, DNS hijacking, IPv6</string>
+
+    <string name="tailscale_settings_title">Tailscale</string>
+    <string name="tailscale_access">Network access</string>
+    <string name="tailscale_configuration">Tailscale settings</string>
+    <string name="tailscale_devices">Tailnet devices</string>
+    <plurals name="tailscale_device_count">
+        <item quantity="one">Tailnet devices · %1$d</item>
+        <item quantity="other">Tailnet devices · %1$d</item>
+    </plurals>
+    <string name="tailscale_devices_loading">Loading devices…</string>
+    <string name="tailscale_devices_empty">No other devices are visible on this tailnet.</string>
+    <string name="tailscale_device_online">Online</string>
+    <string name="tailscale_device_offline">Offline</string>
+    <string name="tailscale_device_unknown">Unknown</string>
+    <string name="tailscale_device_summary">%1$s · %2$s</string>
+    <string name="tailscale_device_address">Tailscale IP</string>
+    <string name="tailscale_device_dns">MagicDNS name</string>
+    <string name="tailscale_configured_subnets">Configured subnets</string>
+    <string name="tailscale_ipv6_subnets_inactive">IPv6 subnets not active in this VPN session</string>
+    <string name="tailscale_probe">Test connectivity</string>
+    <string name="tailscale_probe_result">Connectivity</string>
+    <string name="tailscale_probe_running">Testing connectivity…</string>
+    <string name="tailscale_probe_success">Reachable · %1$d ms</string>
+    <string name="tailscale_probe_failed">No reply. Check the device and try again.</string>
+    <string name="tailscale_identity">Sign-in and identity</string>
+    <string name="tailscale_routing">Routing and DNS</string>
+    <string name="tailscale_login_needed">Sign-in required</string>
+    <string name="tailscale_connection_failed">Connection failed</string>
+    <string name="tailscale_only">Use only Tailscale</string>
+    <string name="tailscale_only_summary">Use Tailscale without the selected subscription</string>
+    <string name="tailscale_auth_key">Auth key</string>
+    <string name="tailscale_auth_key_summary">Leave blank to sign in with your browser</string>
+    <string name="tailscale_auth_key_configured">Auth key configured</string>
+    <string name="tailscale_sign_out">Sign out</string>
+    <string name="tailscale_sign_out_summary">Remove the Tailscale identity from this device</string>
+    <string name="tailscale_sign_out_title">Sign out of Tailscale?</string>
+    <string name="tailscale_sign_out_confirm">This clears the local identity and any saved auth key. Sign in again to reconnect.</string>
+    <string name="tailscale_signing_out">Signing out…</string>
+    <string name="tailscale_signed_out">Signed out of Tailscale</string>
+    <string name="tailscale_sign_out_failed">Couldn’t sign out of Tailscale. Try again.</string>
+    <string name="tailscale_hostname">Hostname</string>
+    <string name="tailscale_hostname_summary">Device name shown on your tailnet</string>
+    <string name="tailscale_control_url">Control server URL</string>
+    <string name="tailscale_control_url_summary">Leave blank to use the default server</string>
+    <string name="tailscale_accept_routes">Accept subnet routes</string>
+    <string name="tailscale_accept_routes_summary">Use subnet routes advertised by tailnet devices</string>
+    <string name="tailscale_exit_node">Exit node</string>
+    <string name="tailscale_exit_pending">Selecting an exit node…</string>
+    <string name="tailscale_exit_error">Exit node unavailable. Check your Tailscale settings.</string>
+    <string name="tailscale_exit_node_summary">Tailscale-only mode: name, Tailscale IP, or auto:any; leave blank for no exit node</string>
+    <string name="tailscale_exit_node_lan">Allow LAN access</string>
+    <string name="tailscale_exit_node_lan_summary">Keep LAN access with an exit node</string>
+    <string name="tailscale_udp">Enable UDP</string>
+    <string name="tailscale_udp_summary">Allow UDP traffic through Tailscale</string>
+    <string name="tailscale_routes">Home subnets</string>
+    <string name="tailscale_routes_hint">Access devices on approved home subnets</string>
+    <string name="tailscale_routes_summary">One approved CIDR per line, e.g. 192.168.1.0/24</string>
+    <string name="tailscale_magic_dns">MagicDNS suffix</string>
+    <string name="tailscale_magic_dns_summary">Resolve matching domains via Tailscale; leave blank to disable</string>
+    <string name="tailscale_status_stopped">Disconnected</string>
+    <string name="tailscale_status_signed_in">Signed in</string>
+    <string name="tailscale_status_not_signed_in">Not signed in</string>
+    <string name="tailscale_status_connecting">Connecting…</string>
+    <string name="tailscale_status_needs_login">Sign in to connect to your tailnet.</string>
+    <string name="tailscale_status_connected">Connected</string>
+    <string name="tailscale_local_ip">Tailscale IP: %1$s</string>
+    <string name="tailscale_status_error">Unable to connect to your tailnet. Check your Tailscale settings and try again.</string>
+    <string name="tailscale_connect">Connect to Tailscale</string>
+    <string name="tailscale_disconnect">Disconnect Tailscale</string>
+    <string name="tailscale_local_network">Allow local network access</string>
+    <string name="tailscale_local_network_summary">Reach tailnet peers or a control server on your LAN</string>
+    <string name="tailscale_retry">Retry connection</string>
+    <string name="tailscale_sign_in">Sign in with browser</string>
+    <string name="tailscale_login_url_invalid">The sign-in link is invalid. Retry the connection to get a new link.</string>
+    <string name="tailscale_login_open_failed">Unable to open the sign-in link. Check that a browser is available and try again.</string>
+    <string name="tailscale_routes_invalid">Enter a valid IPv4 or IPv6 CIDR on each line, such as 192.168.1.0/24.</string>
+    <string name="tailscale_magic_dns_invalid">Enter a valid DNS suffix, such as ts.net, or clear the field.</string>
     <string name="settings_override_settings">Override Settings</string>
     <string name="settings_override_summary">Ports, DNS, network overrides</string>
     <string name="settings_meta_settings">Meta Settings</string>
@@ -347,39 +417,6 @@
     <string name="settings_restart_after_update_summary">Restart proxy after active profile updates</string>
     <string name="settings_auto_connect">Connect on Launch</string>
     <string name="settings_auto_connect_summary">Start usable profile automatically on launch</string>
-    <string name="settings_app_trigger">Connect by App</string>
-    <string name="settings_app_trigger_summary">Connects when a listed app starts, disconnects once they all exit (needs root or accessibility)</string>
-    <string name="settings_app_trigger_summary_root">Watching processes through root — no accessibility needed</string>
-    <string name="settings_app_trigger_checking_root">Checking root access…</string>
-    <string name="settings_app_trigger_root_denied">No root access, falling back to accessibility</string>
-    <string name="settings_app_trigger_accessibility">Accessibility fallback</string>
-    <string name="settings_app_trigger_accessibility_summary">Enable Mishka’s accessibility service when root is unavailable</string>
-    <string name="settings_app_trigger_list">Trigger list</string>
-    <string name="settings_app_trigger_list_summary">%1$d apps: proxy turns on when one of them starts, off when all exit</string>
-    <string name="app_trigger_list_title">Trigger list</string>
-    <string name="app_trigger_list_hint">This list decides who starts the proxy automatically, independent of the proxied apps list. Matching is done on app processes, so other apps sharing the same UID (such as Google services) won’t trigger it by accident.</string>
-    <string name="app_trigger_list_show_system">Show system apps</string>
-    <string name="app_trigger_list_show_system_summary">System apps are hidden by default</string>
-    <string name="app_trigger_list_selected">%1$d selected</string>
-    <string name="app_trigger_last_cost">Last run — on %1$s (detect %2$s, via %3$s), off %4$s</string>
-    <string name="app_trigger_source_event">system events</string>
-    <string name="app_trigger_source_heartbeat">periodic scan</string>
-    <string name="app_trigger_visible_only">Disconnect when leaving foreground</string>
-    <string name="app_trigger_visible_only_summary">Power-saving: proxy turns off once the app goes to background. Off by default, where it waits until every process of the app exits</string>
-    <string name="app_trigger_close_delay">Auto disconnect</string>
-    <string name="app_trigger_diag_title">Mishka app trigger diagnostics</string>
-    <string name="app_trigger_diag_copy">Copy diagnostics</string>
-    <string name="app_trigger_diag_summary">Version, trigger list size, current decision and recent decisions</string>
-    <string name="app_trigger_diag_share">Share diagnostics</string>
-    <string name="app_trigger_diag_share_summary">Send the same text to another app</string>
-    <string name="app_trigger_diag_copied">Diagnostics copied</string>
-    <string name="app_trigger_diag_failed">Could not export diagnostics</string>
-    <string name="app_trigger_close_delay_value">%1$d s after leaving</string>
-    <string name="app_trigger_close_delay_off">Only when processes exit</string>
-    <string name="app_trigger_alive_now">Currently counted as running: %1$s</string>
-    <string name="app_trigger_alive_none">none</string>
-    <string name="accessibility_service_label">Connect by App</string>
-    <string name="accessibility_service_description">Starts the proxy when an app in the per-app list comes to the foreground, and stops it once those apps go idle. Needs the per-app mode set to “Only selected”. Only window switches are observed, never screen content.</string>
     <string name="settings_auto_restart">Restart on Boot</string>
     <string name="settings_auto_restart_summary">Restore the proxy that was running before a reboot or app update</string>
     <string name="settings_theme_title">Appearance &amp; Theme</string>
@@ -452,12 +489,6 @@
 
     <!-- Network Settings -->
     <string name="network_settings_title">Override Settings</string>
-    <string name="settings_network_settings_summary">Proxy ports, allow LAN, DNS overrides</string>
-    <string name="settings_allow_lan_summary">Devices on the same Wi-Fi or hotspot can use this phone as a proxy (reconnect to apply)</string>
-    <string name="settings_speedtest_url">Latency test URL</string>
-    <string name="settings_speedtest_url_follow">Follow subscription (gstatic 204)</string>
-    <string name="settings_speedtest_timeout">Latency test timeout</string>
-    <string name="settings_speedtest_timeout_value">%1$d s</string>
     <string name="network_proxy_ports">Proxy Ports</string>
     <string name="network_http_port">HTTP Port</string>
     <string name="network_socks_port">SOCKS Port</string>
@@ -553,11 +584,17 @@
     <string name="external_control_secret_hint">Bearer token for the HTTP API. When empty, falls back to the secret defined in the subscription config, or a random one if the subscription does not set it.</string>
     <string name="automation_title">Automation</string>
     <string name="settings_automation_summary">Allow other apps to control the proxy</string>
+    <string name="automation_intent_section">Intent Control</string>
     <string name="automation_allow_external">Allow external app control</string>
     <string name="automation_allow_external_summary">Let other apps start, stop, toggle and restart the proxy by sending an intent</string>
     <string name="automation_actions_hint">Supported actions: START_PROXY / STOP_PROXY / TOGGLE_PROXY / RESTART_PROXY.</string>
     <string name="automation_result_hint">The calling app receives RESULT_OK when the action is done, and RESULT_CANCELED when the request is refused, the proxy is mid-transition or no subscription is available.</string>
     <string name="automation_scope_hint">The Quick Settings tile and the in-app controls keep working when this is off — they never go through this switch.</string>
+    <string name="automation_app_functions_section">AppFunctions</string>
+    <string name="automation_allow_app_functions">Enable AppFunctions</string>
+    <string name="automation_allow_app_functions_summary">Allow system-authorized AI assistants to discover and invoke Mishka proxy and subscription actions</string>
+    <string name="automation_app_functions_security_hint">Disabled by default. Calls are restricted by Android BIND_APP_FUNCTION_SERVICE protection and are rejected immediately when this switch is off.</string>
+    <string name="automation_app_functions_scope_hint">Covers proxy control, routing mode, per-app proxy, node selection and latency tests, subscription management, and core diagnostics.</string>
     <string name="settings_external_control_summary">Overwrite external controller configuration</string>
 
     <!-- File Manager -->
@@ -627,7 +664,63 @@
     <string name="meta_age_copy_secret">Copy Secret Key</string>
     <string name="meta_age_copy_public">Copy Public Key</string>
     <string name="meta_age_keygen_failed">Failed to generate key pair</string>
-<string name="notification_action_fastest_node">Fastest</string>
+    <string name="channel_app_trigger_name">Connect by App</string>
+    <string name="channel_app_trigger_desc">Internal service that watches the listed apps; notifications are silent</string>
+    <string name="channel_app_trigger_status_name">Connect by App service</string>
+    <string name="channel_app_trigger_status_desc">Ongoing status notification for Connect by App (silent, no heads-up)</string>
+    <string name="notification_app_trigger_title">Connect by App</string>
+    <string name="notification_app_trigger_service_content">Watching the process state of the listed apps</string>
+    <string name="notification_app_trigger_waiting_root">Waiting for root: allow Mishka in Magisk / KernelSU</string>
+    <string name="notification_app_trigger_last_start">Last start: detect %1$s + core %2$s</string>
+    <string name="notification_app_trigger_need_vpn">VPN permission needed: open Mishka and connect once</string>
+    <string name="home_app_process">App process</string>
+    <string name="home_cpu_one_core">CPU · 1 core</string>
+    <string name="home_memory_pss">Memory · PSS</string>
+    <string name="proxy_delay_unsupported">Not supported</string>
+    <string name="proxy_delay_refused">Refused</string>
+    <string name="proxy_test_and_select_best">Test and pick fastest</string>
+    <string name="proxy_test_loss_and_select_best">Test packet loss and pick best</string>
+    <string name="proxy_test_group_tcp">Test TCP handshake</string>
+    <string name="settings_app_trigger">Connect by App</string>
+    <string name="settings_app_trigger_summary">Connects when a listed app starts, disconnects once they all exit (needs root or accessibility)</string>
+    <string name="settings_app_trigger_summary_root">Watching processes through root — no accessibility needed</string>
+    <string name="settings_app_trigger_checking_root">Checking root access…</string>
+    <string name="settings_app_trigger_root_denied">No root access, falling back to accessibility</string>
+    <string name="settings_app_trigger_accessibility">Accessibility fallback</string>
+    <string name="settings_app_trigger_accessibility_summary">Enable Mishka’s accessibility service when root is unavailable</string>
+    <string name="settings_app_trigger_list">Trigger list</string>
+    <string name="settings_app_trigger_list_summary">%1$d apps: proxy turns on when one of them starts, off when all exit</string>
+    <string name="app_trigger_list_title">Trigger list</string>
+    <string name="app_trigger_list_hint">This list decides who starts the proxy automatically, independent of the proxied apps list. Matching is done on app processes, so other apps sharing the same UID (such as Google services) won’t trigger it by accident.</string>
+    <string name="app_trigger_list_show_system">Show system apps</string>
+    <string name="app_trigger_list_show_system_summary">System apps are hidden by default</string>
+    <string name="app_trigger_list_selected">%1$d selected</string>
+    <string name="app_trigger_last_cost">Last run — on %1$s (detect %2$s, via %3$s), off %4$s</string>
+    <string name="app_trigger_source_event">system events</string>
+    <string name="app_trigger_source_heartbeat">periodic scan</string>
+    <string name="app_trigger_visible_only">Disconnect when leaving foreground</string>
+    <string name="app_trigger_visible_only_summary">Power-saving: proxy turns off once the app goes to background. Off by default, where it waits until every process of the app exits</string>
+    <string name="app_trigger_close_delay">Auto disconnect</string>
+    <string name="app_trigger_diag_title">Mishka app trigger diagnostics</string>
+    <string name="app_trigger_diag_copy">Copy diagnostics</string>
+    <string name="app_trigger_diag_summary">Version, trigger list size, current decision and recent decisions</string>
+    <string name="app_trigger_diag_share">Share diagnostics</string>
+    <string name="app_trigger_diag_share_summary">Send the same text to another app</string>
+    <string name="app_trigger_diag_copied">Diagnostics copied</string>
+    <string name="app_trigger_diag_failed">Could not export diagnostics</string>
+    <string name="app_trigger_close_delay_value">%1$d s after leaving</string>
+    <string name="app_trigger_close_delay_off">Only when processes exit</string>
+    <string name="app_trigger_alive_now">Currently counted as running: %1$s</string>
+    <string name="app_trigger_alive_none">none</string>
+    <string name="accessibility_service_label">Connect by App</string>
+    <string name="accessibility_service_description">Starts the proxy when an app in the per-app list comes to the foreground, and stops it once those apps go idle. Needs the per-app mode set to “Only selected”. Only window switches are observed, never screen content.</string>
+    <string name="settings_network_settings_summary">Proxy ports, allow LAN, DNS overrides</string>
+    <string name="settings_allow_lan_summary">Devices on the same Wi-Fi or hotspot can use this phone as a proxy (reconnect to apply)</string>
+    <string name="settings_speedtest_url">Latency test URL</string>
+    <string name="settings_speedtest_url_follow">Follow subscription (gstatic 204)</string>
+    <string name="settings_speedtest_timeout">Latency test timeout</string>
+    <string name="settings_speedtest_timeout_value">%1$d s</string>
+    <string name="notification_action_fastest_node">Fastest</string>
     <string name="notification_action_next_subscription">Next profile</string>
     <string name="quick_action_proxy_not_running">Proxy is not running</string>
     <string name="quick_action_no_other_subscription">No other profile to switch to</string>

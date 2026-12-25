@@ -18,6 +18,7 @@ import top.yukonga.mishka.di.androidAppModule
 import top.yukonga.mishka.di.androidPlatformModule
 import top.yukonga.mishka.di.dataModule
 import top.yukonga.mishka.di.viewModelModule
+import top.yukonga.mishka.platform.AppFunctionsController
 import top.yukonga.mishka.platform.PlatformStorage
 import top.yukonga.mishka.platform.StorageKeys
 import top.yukonga.mishka.platform.SystemDnsObserver
@@ -36,6 +37,7 @@ class MishkaApplication : Application() {
 
     // 自动更新闹钟随 imported 表对账，进程一起就接上（后台服务拉起的进程同样需要）
     private val updateScheduler: ProfileUpdateScheduler by inject()
+    private val appFunctionsController: AppFunctionsController by inject()
     private val appScope: CoroutineScope by inject()
 
     override fun onCreate() {
@@ -66,6 +68,7 @@ class MishkaApplication : Application() {
         }
         updateScheduler.start()
         ensureAppTriggerService()
+        appFunctionsController.syncEnabledState()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val prefs = getSharedPreferences("mishka_prefs", MODE_PRIVATE)
