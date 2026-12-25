@@ -264,6 +264,9 @@ class RootTriggerService : Service() {
             // 代理早就没了，标记是残留，清掉免得以后误关别人手动开的会话
             setOwned(false)
         }
+        // 进程被回收重建后这个标记也跟着丢：owned 的会话必然见过名单应用前台才被我们拉起，
+        // 按归属恢复它；否则重建时名单应用已退到后台，再也不会有人把标记置真，自动关闭会一直卡在第一关
+        sawWatchedForeground = startedByTrigger
         if (!startAsForeground()) {
             stopSelf()
             return
