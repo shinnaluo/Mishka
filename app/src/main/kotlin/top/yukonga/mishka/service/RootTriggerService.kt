@@ -528,6 +528,13 @@ class RootTriggerService : Service() {
         storage.putString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false")
         setOwned(false)
         setUserStopped(false)
+        // 关掉触发功能时代理本身保持运行：必须同时撤掉兜底闹钟并清掉关闭三键，
+        // 否则服务停摆后心跳过期，守卫闹钟会按残留的 CLOSE_WANTED/SESSION_UP 把还在跑的隧道 STOP 掉
+        cancelCloseGuard()
+        storage.putString(StorageKeys.APP_TRIGGER_SESSION_UP, "0")
+        storage.putString(StorageKeys.APP_TRIGGER_CLOSE_WANTED, "0")
+        storage.putString(StorageKeys.APP_TRIGGER_LAST_TICK_AT, "0")
+        sawWatchedForeground = false
         setBootReceiverEnabled(false)
         AppTriggerHolder.clear()
         stopSelf()
