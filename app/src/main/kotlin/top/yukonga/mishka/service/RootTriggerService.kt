@@ -421,7 +421,13 @@ class RootTriggerService : Service() {
         startRetryJob = scope.launch {
             delay(START_RETRY_DELAY_MS)
             startRetryCount++
-            dispatchTick(emptyMap(), fromEvent = false)
+            val su = RootProbe.suPath()
+            val adj = if (su != null) scanOnce(su) else null
+            if (adj != null) {
+                dispatchTick(adj, scanned = true, startHint = true)
+            } else {
+                dispatchTick(emptyMap(), scanned = true, startHint = true)
+            }
         }
     }
 
@@ -431,12 +437,8 @@ class RootTriggerService : Service() {
      * 多个同时在用就随机挑一个：反正目的是让用户知道自己刚才打开的是哪个应用，
      * 候选集不变就一直沿用同一个，免得每秒在几个名字之间跳。
      */
-    private fun updateHolder(active: Boolean, inForeground: Boolean, scannedForeground: Collection<String>) {
-        val candidates = when {
-            scannedForeground.isNotEmpty() -> scannedForeground.toList()
-            inForeground -> lastResumedPkg?.let { listOf(it) } ?: emptyList()
-            else -> emptyList()
-        }
+    private fun updateHolder(active: Boolean, foregroundPkgs: Collection<String>) {
+        val candidates = if (active && foregroundPkgs.isNotEmpty()) foregroundPkgs.toList() else emptyList()
         if (!active || candidates.isEmpty()) {
             holderPkg = null
             if (AppTriggerHolder.label != null) AppTriggerHolder.clear()
@@ -589,7 +591,7 @@ class RootTriggerService : Service() {
             deepIdle.first { !it }
             val packages = watchedPackages()
             if (packages.isEmpty()) {
-                dispatchTick(emptySet())
+                dispatchTick(emptyMap(), scanned = true)
                 delay(HEARTBEAT_MS)
                 continue
             }
@@ -630,18 +632,15 @@ class RootTriggerService : Service() {
             // 只有「用户真的把应用界面打开了」（activity 型启动）才解除手动关闭的封印。
             // 常驻的 push/同步/前台服务会周期性重启进程，若按任何进程启动都解封，
             // 用户手动关掉代理后会被这些后台重启一次次重新拉起来。
+            // 启动类事件不带 adj，分不清「用户打开界面」和「后台服务重启」，所以一律
+            // 重新扫一遍再判：activity 型带上 startHint 保证这一次先连上，
+            // 其余类型只更新进程存活，绝不计入「用户在用」的前台时间。
             if (type == "activity") {
                 setUserStopped(false)
+                requestScan(startHint = true)
+            } else {
+                requestScan(startHint = false)
             }
-            // 拉起的判定看前台信号：这条必须记下来，否则关闭倒计时模式下会因为
-            // 「没有前台记录」而拒绝启动。
-            // 亮屏时的任何进程启动都算用户打开（部分机型 events 里 Type 字段为空）；
-            // 熄屏时只认 activity 型，避免推送唤醒的 service 启动被当成前台使用。
-            if (type == "activity" || screenOn) {
-                lastResumedPkg = pkg
-                lastWatchedResumeAt = SystemClock.elapsedRealtime()
-            }
-            dispatchTick(setOf(pkg), fromEvent = true)
             return
         }
 
@@ -649,17 +648,16 @@ class RootTriggerService : Service() {
         // 只有 Activity 的 resume 事件，所以这一条必须一起订阅。
         if (line.contains("am_resume_activity")) {
             val pkg = parseResumedPackage(line) ?: return
-            // 不属于名单的应用切到前台也要记下来：它标志着用户已经离开名单应用，
-            // 关闭倒计时就是从这一刻开始算的
+            // 只留作诊断：前台到底是谁，以扫描到的 adj 为准
             lastResumedPkg = pkg
-            if (pkg !in watched) {
-                dispatchTick(emptyMap(), fromEvent = true)
-                return
+            val watchedHit = pkg in watched
+            if (watchedHit) {
+                Log.i(TAG, "event: watched activity resumed, $pkg")
+                setUserStopped(false)
             }
-            Log.i(TAG, "event: watched activity resumed, $pkg")
-            lastWatchedResumeAt = SystemClock.elapsedRealtime()
-            setUserStopped(false)
-            dispatchTick(setOf(pkg), fromEvent = true)
+            // 名单应用切回来要立刻连（startHint）；别的应用切到前台，就重新扫一遍，
+            // 让「已经离开名单应用」这件事由 adj 落到判定里，倒计时从这一拍开始走
+            requestScan(startHint = watchedHit)
             return
         }
 
@@ -706,13 +704,26 @@ class RootTriggerService : Service() {
      * 死了一个进程不代表应用没了（多进程很常见），所以再确认一次。
      * 事件常常成串到达（主进程和子进程一起挂），加一点去抖只扫一遍。
      */
-    private fun scheduleDeathConfirm() {
+    private fun scheduleDeathConfirm() = requestScan()
+
+    /**
+     * 事件只负责「叫醒」：真正的前台/存活判定一律以扫描到的 oom_score_adj 为准。
+     *
+     * 事件行里没有 adj，进程创建事件分不清「用户打开了界面」还是「后台服务重启」，
+     * resume 事件在切换应用时又可能丢。以前拿事件推断前台，后台服务一重启就把关闭
+     * 倒计时清零，表现就是「没有会触发的进程了，代理就是不关」。现在事件只触发一次
+     * 扫描（100ms 去抖，成串事件只扫一遍），判定完全由 adj 说话。
+     *
+     * [startHint] 只用于「用户确实打开了名单应用」的那一次：进程刚起来时 adj 可能
+     * 还在前台档位之上，放行这一拍能保证立即连上，且只影响这一拍。
+     */
+    private fun requestScan(startHint: Boolean = false) {
         confirmJob?.cancel()
         confirmJob = scope.launch(Dispatchers.IO) {
             delay(CONFIRM_DEBOUNCE_MS)
             val su = RootProbe.suPath() ?: return@launch
-            val alive = scanOnce(su) ?: return@launch
-            dispatchTick(alive, fromEvent = true)
+            val adj = scanOnce(su) ?: return@launch
+            dispatchTick(adj, fromEvent = true, scanned = true, startHint = startHint)
         }
     }
 
@@ -782,17 +793,18 @@ class RootTriggerService : Service() {
 
     // === 决策 ===
 
-    private fun dispatchTick(adj: Map<String, Int>, fromEvent: Boolean = false, scanned: Boolean = false) {
+    private fun dispatchTick(
+        adj: Map<String, Int>,
+        fromEvent: Boolean = false,
+        scanned: Boolean = false,
+        startHint: Boolean = false,
+    ) {
         recordAlive(adj)
         // 一拍出错绝不能把整条监听链带走：异常逸出会让自动起停彻底失效。
-        runCatching { decide(adj, fromEvent, scanned) }
+        runCatching { decide(adj, fromEvent, scanned, startHint) }
             .onFailure { Log.w(TAG, "tick failed: ${it.javaClass.simpleName}", it) }
         runCatching { evaluateDeepIdle() }
     }
-
-    /** 事件通路只知道「谁起来了」，没有 adj：-1 表示未知，不影响判定。 */
-    private fun dispatchTick(alive: Set<String>, fromEvent: Boolean = false) =
-        dispatchTick(alive.associateWith { -1 }, fromEvent, scanned = false)
 
     /** 把「谁还被算在运行、adj 多少」写进存储：关闭不生效时，只有这些数字能说明卡在哪。 */
     private fun recordAlive(adj: Map<String, Int>) {
@@ -810,64 +822,61 @@ class RootTriggerService : Service() {
         runCatching { storage.putString(StorageKeys.APP_TRIGGER_LAST_ALIVE, text) }
     }
 
+    /**
+     * 一拍判定。输入只有扫描到的 adj（事件拍也会先扫再送进来），
+     * 所以「前台是谁」「还剩哪些进程」都能从数据本身读出来，不再依赖事件是否齐全。
+     */
     @Synchronized
-    private fun decide(adj: Map<String, Int>, fromEvent: Boolean, scanned: Boolean = false) {
+    private fun decide(
+        adj: Map<String, Int>,
+        fromEvent: Boolean,
+        scanned: Boolean = true,
+        startHint: Boolean = false,
+    ) {
         val watched = watchedPackages()
         // 关闭判定：只靠 oom_score_adj 区分不出「用户真的在用」和「后台服务撑着」：
         // 前台服务同样是 adj 200，Termux / 推送 / 下载类应用能让判定永远为“在用”。
-        // 所以关闭以「最近有没有切到前台」为主，进程存活只作为宽限期的辅助信号。
+        // 所以「在用」只认 adj < 200 的前台界面，进程还在（cached）只用来算宽限期。
         val closeDelaySec = storage.getString(
             StorageKeys.APP_TRIGGER_CLOSE_DELAY_SEC,
             DEFAULT_CLOSE_DELAY_SEC.toString(),
         ).toIntOrNull() ?: DEFAULT_CLOSE_DELAY_SEC
         val now = SystemClock.elapsedRealtime()
-        // 「这一拍带的是扫描结果」必须由调用方声明：扫描结果为空（名单应用全没了）
-        // 和事件拍（只有进程名、没有 adj）在数据上一模一样，靠 any{ it >= 0 } 判断的话
-        // 空扫描会被当成事件拍，于是一直沿用旧的 lastResumedPkg，判定永远停在「还在前台」，
-        // 表现就是「没有触发的进程了，代理就是不关」
-        val fromScan = scanned || adj.values.any { it >= 0 }
-        val processAlive = when {
-            adj.isEmpty() -> false
-            !fromScan -> true
-            else -> adj.any { (pkg, value) -> pkg in watched && value < IN_USE_OOM_ADJ }
-        }
-        // 前台信号有两个来源：resume 事件（快）+ 扫描到的 adj < 200 进程（兜底，
-        // adj 100 才是真正的前台界面，前台服务是 200，不会误判成「在用」）
-        lastProcessAlive = processAlive
+        // adj 100 才是真正的前台界面；前台服务是 200，cached 是 900 上下
         val scannedForegroundPkgs = adj.filter { (pkg, value) ->
             pkg in watched && value >= 0 && value < VISIBLE_ADJ
         }.keys
-        val scannedForeground = scannedForegroundPkgs.isNotEmpty()
-        val inForeground = when {
-            scannedForeground -> true
-            // 有扫描数据时以扫描为准：事件可能丢，若一直沿用旧的 resume 记录会永远不关
-            fromScan -> false
-            else -> lastResumedPkg?.let { it in watched } == true
-        }
+        val inForeground = scannedForegroundPkgs.isNotEmpty()
+        // 进程还在（哪怕已经是 cached）就还有「切回来」的可能，宽限期从离开前台那刻算
+        val processExists = adj.keys.any { it in watched }
+        // 深度待机用：真在跑（含前台服务）才算忙，cached 进程不阻止熄屏待机
+        val inUseAlive = adj.any { (pkg, value) -> pkg in watched && value in 0 until IN_USE_OOM_ADJ }
+        lastProcessAlive = inUseAlive
         if (inForeground) lastWatchedResumeAt = now
         // 手动关闭的封印只在「从后台回到前台」这一刻解除：一直待在前台的同一个应用不算
-        // （否则用户手动关掉会被下一拍心跳立刻又拉起来）。事件丢的时候，这一条就是唯一
-        // 能让应用切回前台重新连上的通路
+        // （否则用户手动关掉会被下一拍心跳立刻又拉起来）
         if (inForeground && !foregroundNow) setUserStopped(false)
         foregroundNow = inForeground
         val idleMs = if (lastWatchedResumeAt == 0L) Long.MAX_VALUE else now - lastWatchedResumeAt
         val active = when {
             // 关闭倒计时关掉时，退回「进程全部退出才关」的老语义
-            closeDelaySec <= 0 -> processAlive
+            closeDelaySec <= 0 -> inUseAlive
+            // 用户刚打开名单应用、adj 还没落到前台档位：只放行这一拍，不写进前台时间
+            startHint -> true
             inForeground -> true
-            processAlive && idleMs < closeDelaySec * 1000L -> true
+            processExists && idleMs < closeDelaySec * 1000L -> true
             else -> false
         }
         val state = ProxyServiceBridge.state.value.state
-        updateHolder(active, inForeground, scannedForegroundPkgs)
+        updateHolder(active, scannedForegroundPkgs)
         logDecision(
             active = active,
             state = state,
             inForeground = inForeground,
-            processAlive = processAlive,
+            processAlive = inUseAlive,
             idleMs = idleMs,
             closeDelaySec = closeDelaySec,
-            fromScan = fromScan,
+            fromScan = scanned,
             permissionOk = runCatching { controller.hasVpnPermission() }.getOrDefault(true),
         )
 
