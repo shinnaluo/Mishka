@@ -1,6 +1,8 @@
 package top.yukonga.mishka.service
 
+import android.app.AlarmManager
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -36,6 +38,7 @@ import java.util.Locale
 import java.util.Random
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.concurrent.TimeUnit
 
 /**
  * 按应用触发的 root 通路：不需要无障碍，也不做高频轮询。
@@ -313,12 +316,16 @@ class RootTriggerService : Service() {
                 when (status.state) {
                     ProxyState.Running -> {
                         recordStartCost()
+                        storage.putString(StorageKeys.APP_TRIGGER_SESSION_UP, "1")
                         demoteToBackground()
                     }
 
                     ProxyState.Stopped, ProxyState.Error -> {
                         recordStopCost()
                         sawWatchedForeground = false
+                        storage.putString(StorageKeys.APP_TRIGGER_SESSION_UP, "0")
+                        storage.putString(StorageKeys.APP_TRIGGER_CLOSE_WANTED, "0")
+                        cancelCloseGuard()
                         // 只处理「从运行中掉下来」这件事：服务刚起来时状态本来就是 Stopped，
                         // 把那次当成用户手动关闭的话，第一次自动连接就再也起不来了
                         if (previous == ProxyState.Running || previous == ProxyState.Stopping) {
@@ -811,6 +818,7 @@ class RootTriggerService : Service() {
         startHint: Boolean = false,
     ) {
         recordAlive(adj)
+        storage.putString(StorageKeys.APP_TRIGGER_LAST_TICK_AT, System.currentTimeMillis().toString())
         // 一拍出错绝不能把整条监听链带走：异常逸出会让自动起停彻底失效。
         runCatching { decide(adj, fromEvent, scanned, startHint) }
             .onFailure { Log.w(TAG, "tick failed: ${it.javaClass.simpleName}", it) }
@@ -903,6 +911,8 @@ class RootTriggerService : Service() {
         if (active) {
             stopJob?.cancel()
             stopJob = null
+            storage.putString(StorageKeys.APP_TRIGGER_CLOSE_WANTED, "0")
+            cancelCloseGuard()
             // 用户手动断开过：名单应用还在跑也先别拉起，等他重新打开某个名单应用
             if (userStopped) return
             if (state == ProxyState.Running || state == ProxyState.Starting) {
@@ -963,17 +973,78 @@ class RootTriggerService : Service() {
         // 磁贴、ShortX、外部 intent 起的会话同样要按倒计时关掉。
         // 但从未见过名单应用前台的会话（用户手动开的）不动，免得刚开就被关。
         if (!sawWatchedForeground || state != ProxyState.Running || stopJob != null) return
+        // 记下「这一轮是在关」，并挂一道保险：正常路径走不通时由闹钟兜底
+        storage.putString(StorageKeys.APP_TRIGGER_CLOSE_WANTED, "1")
+        armCloseGuard()
         stopJob = scope.launch {
             delay(STOP_GRACE_MS)
             if (ProxyServiceBridge.state.value.state == ProxyState.Running) {
                 stopRequestedByUs = true
                 stopIssuedAt = SystemClock.elapsedRealtime()
-                controller.stop()
+                // 主手段交给 root 直接下发 STOP；进程内的 controller.stop() 只作为兜底。
+                // 关闭不稳定的一大原因是它依赖本进程的状态机与协程调度：
+                // 服务被系统回收、协程被取消、状态恰好卡在 Starting 时，stop 就发不出去。
+                hardStopByRoot()
+                runCatching { controller.stop() }
                 setOwned(false)
             }
             stopJob = null
         }
     }
+
+    /** 用 root 直接把 STOP 指令送进 TunService：不依赖本进程状态机，TunService 活着就一定执行。 */
+    private fun hardStopByRoot(): Boolean {
+        val su = RootProbe.suPath() ?: return false
+        return runCatching {
+            val process = ProcessBuilder(su, "-c", HARD_STOP_COMMAND)
+                .redirectErrorStream(true)
+                .start()
+            val finished = process.waitFor(4, TimeUnit.SECONDS)
+            if (!finished) {
+                process.destroy()
+                false
+            } else {
+                true
+            }
+        }.getOrElse {
+            Log.w(TAG, "hard stop failed: ${it.javaClass.simpleName}")
+            false
+        }
+    }
+
+    /**
+     * 挂一道「关闭保险」闹钟。
+     *
+     * 监听服务在代理连上后会主动退出前台，随时可能被系统回收；进程一旦没了，
+     * 关闭就再没有代码去执行——这正是关闭时灵时不灵的根因之一。
+     * 到点由 [AppTriggerCloseGuardReceiver] 检查：关闭还没落地、心跳也早就停了，
+     * 就直接把 STOP 指令送进去。
+     */
+    private fun armCloseGuard() {
+        runCatching {
+            val manager = getSystemService(AlarmManager::class.java) ?: return
+            manager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                System.currentTimeMillis() + CLOSE_GUARD_DELAY_MS,
+                closeGuardIntent(),
+            )
+        }.onFailure { Log.w(TAG, "arm close guard failed: ${it.javaClass.simpleName}") }
+    }
+
+    private fun cancelCloseGuard() {
+        runCatching {
+            val manager = getSystemService(AlarmManager::class.java) ?: return
+            manager.cancel(closeGuardIntent())
+        }
+    }
+
+    private fun closeGuardIntent(): PendingIntent = PendingIntent.getBroadcast(
+        this,
+        CLOSE_GUARD_REQUEST,
+        Intent(this, AppTriggerCloseGuardReceiver::class.java)
+            .setAction(AppTriggerCloseGuardReceiver.ACTION_CLOSE_GUARD),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
 
     /**
      * 记一拍判定摘要。状态没变就按 [DIAG_LOG_INTERVAL_MS] 降频，
@@ -1099,6 +1170,14 @@ class RootTriggerService : Service() {
         const val ACTION_STOP = "top.yukonga.mishka.action.STOP_APP_TRIGGER"
 
         private const val TAG = "RootTriggerService"
+
+        /** root 直接下发关闭指令，绕开本进程状态机 */
+        private const val HARD_STOP_COMMAND =
+            "am start-foreground-service -a top.yukonga.mishka.STOP -n top.yukonga.mishka/.service.MishkaTunService"
+
+        /** 关闭保险的触发延迟：留出足够的正常关闭时间，只在「关不掉」时才动手 */
+        private const val CLOSE_GUARD_DELAY_MS = 15_000L
+        private const val CLOSE_GUARD_REQUEST = 51235
 
         /**
          * 事件流命令。标签用 tag:* 显式给全等级，并加引号避免被 shell 当通配符展开；

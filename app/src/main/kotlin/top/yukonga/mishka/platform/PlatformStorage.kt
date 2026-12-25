@@ -145,6 +145,11 @@ object StorageKeys {
     const val PRIVATE_DNS_LINK_SAVED_MODE = "private_dns_link_saved_mode"
     const val PRIVATE_DNS_LINK_SAVED_SPECIFIER = "private_dns_link_saved_specifier"
 
+    // 自动关闭的落地状态：关闭保险靠这三个键判断「关闭是否真的发生了」
+    const val APP_TRIGGER_CLOSE_WANTED = "app_trigger_close_wanted"
+    const val APP_TRIGGER_SESSION_UP = "app_trigger_session_up"
+    const val APP_TRIGGER_LAST_TICK_AT = "app_trigger_last_tick_at"
+
     const val WEBDAV_URL = "webdav_url"
     const val WEBDAV_USERNAME = "webdav_username"
     const val WEBDAV_PASSWORD = "webdav_password"

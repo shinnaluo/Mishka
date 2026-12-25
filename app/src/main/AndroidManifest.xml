@@ -165,6 +165,11 @@
         </receiver>
 
         <!-- 通知栏快捷动作（换订阅 / 最优节点）落地端：广播入口，不出窗口、不打断当前应用 -->
+        <!-- 自动关闭的最后一道保险：监听服务被系统回收 / 心跳停摆时，仍然能把隧道关掉 -->
+        <receiver
+            android:name=".service.AppTriggerCloseGuardReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".service.QuickActionReceiver"
             android:exported="false" />
