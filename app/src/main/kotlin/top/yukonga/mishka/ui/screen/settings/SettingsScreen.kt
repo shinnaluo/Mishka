@@ -131,6 +131,15 @@ fun SettingsScreen(
             (storage?.getString(StorageKeys.SPEEDTEST_TIMEOUT_MS, "5000")?.toIntOrNull() ?: 5000) / 1000
         )
     }
+    // 私人 DNS 联动：开关与地址放在设置首页的「网络」组里，不再藏进二级页面
+    var privateDnsLinkEnabled by remember {
+        mutableStateOf(storage?.getString(StorageKeys.PRIVATE_DNS_LINK_ENABLED, "false") == "true")
+    }
+    var privateDnsHost by remember {
+        mutableStateOf(storage?.getString(StorageKeys.PRIVATE_DNS_LINK_HOST, "").orEmpty())
+    }
+    var showPrivateDnsHostDialog by remember { mutableStateOf(false) }
+    val privateDnsHostTextState = rememberTextFieldState()
     var showSpeedTestUrlDialog by remember { mutableStateOf(false) }
     val speedTestUrlTextState = rememberTextFieldState()
     var rootChecking by remember { mutableStateOf(false) }
@@ -249,6 +258,35 @@ fun SettingsScreen(
                             holdDownState = selectedRoute is Route.AppProxy,
                         )
                     })
+                    add(CardItem("privateDnsLink") {
+                        SwitchPreference(
+                            title = stringResource(R.string.network_private_dns_link),
+                            summary = stringResource(R.string.network_private_dns_link_summary),
+                            checked = privateDnsLinkEnabled,
+                            onCheckedChange = { v ->
+                                privateDnsLinkEnabled = v
+                                storage?.putString(
+                                    StorageKeys.PRIVATE_DNS_LINK_ENABLED,
+                                    v.toString(),
+                                )
+                            },
+                        )
+                    })
+                    if (privateDnsLinkEnabled) {
+                        add(CardItem("privateDnsHost") {
+                            val hostTitle = stringResource(R.string.network_private_dns_link_host)
+                            ArrowPreference(
+                                title = hostTitle,
+                                summary = privateDnsHost.ifBlank {
+                                    stringResource(R.string.network_private_dns_link_host_empty)
+                                },
+                                onClick = {
+                                    privateDnsHostTextState.edit { replace(0, length, privateDnsHost) }
+                                    showPrivateDnsHostDialog = true
+                                },
+                            )
+                        })
+                    }
                     add(CardItem("wifiPolicy") {
                         ArrowPreference(
                             title = stringResource(R.string.settings_wifi_policy),
@@ -466,6 +504,19 @@ fun SettingsScreen(
             storage?.putString(StorageKeys.SPEEDTEST_URL, cleaned)
         },
     )
+
+    SpeedTestUrlDialog(
+        show = showPrivateDnsHostDialog,
+        title = stringResource(R.string.network_private_dns_link_host),
+        textState = privateDnsHostTextState,
+        placeholder = "a757696712.6.00p.net",
+        onDismiss = { showPrivateDnsHostDialog = false },
+        onConfirm = { value ->
+            val cleaned = value.orEmpty().trim()
+            privateDnsHost = cleaned
+            storage?.putString(StorageKeys.PRIVATE_DNS_LINK_HOST, cleaned)
+        },
+    )
 }
 
 // 超时可选项：点一次换一档，不弹键盘；默认 5 秒
@@ -476,6 +527,7 @@ private fun SpeedTestUrlDialog(
     show: Boolean,
     title: String,
     textState: TextFieldState,
+    placeholder: String = "https://www.gstatic.com/generate_204",
     onDismiss: () -> Unit,
     onConfirm: (String?) -> Unit,
 ) {
@@ -488,7 +540,7 @@ private fun SpeedTestUrlDialog(
         GlassTextField(
             state = textState,
             modifier = Modifier.fillMaxWidth(),
-            label = "https://www.gstatic.com/generate_204",
+            label = placeholder,
         )
         Spacer(Modifier.height(12.dp))
         Row(
