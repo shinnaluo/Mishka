@@ -11,6 +11,7 @@ import top.yukonga.mishka.platform.PlatformStorage
 import top.yukonga.mishka.platform.ProxyServiceBridge
 import top.yukonga.mishka.platform.ProxyState
 import top.yukonga.mishka.platform.StorageKeys
+import java.util.concurrent.TimeUnit
 
 /**
  * 私人 DNS 联动：代理连上时把系统的「私人 DNS（Private DNS）」关掉，代理断开后再按配置恢复。
@@ -31,6 +32,9 @@ internal object PrivateDnsLinker {
     private const val TAG = "PrivateDnsLinker"
     private const val MODE_KEY = "private_dns_mode"
     private const val SPECIFIER_KEY = "private_dns_specifier"
+
+    /** 一次性 `su -c` 往返上限；超时即强杀，避免常驻僵尸。 */
+    private const val SU_TIMEOUT_SECONDS = 5L
 
     fun start(context: Context, storage: PlatformStorage, scope: CoroutineScope) {
         scope.launch {
@@ -100,16 +104,19 @@ internal object PrivateDnsLinker {
     private fun writeAsRoot(key: String, value: String): Boolean {
         val su = RootProbe.suPath() ?: return false
         val command = "settings put global $key ${quote(value)}"
-        return runCatching {
-            ProcessBuilder(su, "-c", command)
-                .redirectErrorStream(true)
-                .start()
-                .apply {
-                    // settings 命令会往 stdout 打一点东西，读掉免得管道写满卡住
-                    inputStream.bufferedReader().readText()
-                }
-                .waitFor() == 0
-        }.getOrDefault(false)
+        val process = runCatching {
+            ProcessBuilder(su, "-c", command).redirectErrorStream(true).start()
+        }.getOrNull() ?: return false
+        // 一次性 su：和 RootProbe / 关闭守卫一样带超时强杀；授权框没人点时不能让子进程常驻，
+        // 也不能阻塞状态收集协程，导致后面的断开恢复一直跑不到。
+        val finished = runCatching { process.waitFor(SU_TIMEOUT_SECONDS, TimeUnit.SECONDS) }
+            .getOrDefault(false)
+        if (!finished) {
+            runCatching { process.destroy() }
+            return false
+        }
+        runCatching { process.inputStream.bufferedReader().readText() }
+        process.exitValue() == 0
     }
 
     /** 值来自用户输入，拼进 shell 前只保留安全字符，避免被当成命令分隔符。 */
