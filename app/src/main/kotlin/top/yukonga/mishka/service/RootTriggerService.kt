@@ -75,6 +75,16 @@ class RootTriggerService : Service() {
     private var heartbeatShell: Process? = null
 
     private var startedByTrigger = false
+
+    /**
+     * 本次会话里是否真的见过名单应用在前台。
+     *
+     * 用来区分「用户自己/外部自动化开的代理」和「我们开的代理」：没有这个标记时，
+     * 任何一次「名单里没有前台应用」的判定都会立刻关掉用户手动开的会话，
+     * 反过来只用 startedByTrigger 判断的话，ShortX、磁贴、外部 intent 起的会话
+     * 永远不会被自动关闭——这正是「自动开启有效、自动关闭失效」的根源。
+     */
+    private var sawWatchedForeground = false
     private var needsVpnNotified = false
 
     /** 这次 Stopped 是我们自己发起的，别误判成用户手动关闭。 */
@@ -308,6 +318,7 @@ class RootTriggerService : Service() {
 
                     ProxyState.Stopped, ProxyState.Error -> {
                         recordStopCost()
+                        sawWatchedForeground = false
                         // 只处理「从运行中掉下来」这件事：服务刚起来时状态本来就是 Stopped，
                         // 把那次当成用户手动关闭的话，第一次自动连接就再也起不来了
                         if (previous == ProxyState.Running || previous == ProxyState.Stopping) {
@@ -852,7 +863,10 @@ class RootTriggerService : Service() {
         // 深度待机用：真在跑（含前台服务）才算忙，cached 进程不阻止熄屏待机
         val inUseAlive = adj.any { (pkg, value) -> pkg in watched && value in 0 until IN_USE_OOM_ADJ }
         lastProcessAlive = inUseAlive
-        if (inForeground) lastWatchedResumeAt = now
+        if (inForeground) {
+            lastWatchedResumeAt = now
+            sawWatchedForeground = true
+        }
         // 手动关闭的封印只在「从后台回到前台」这一刻解除：一直待在前台的同一个应用不算
         // （否则用户手动关掉会被下一拍心跳立刻又拉起来）
         if (inForeground && !foregroundNow) setUserStopped(false)
@@ -945,10 +959,13 @@ class RootTriggerService : Service() {
         detectedAt = 0L
         // 名单应用全都退出了，手动关闭的「封印」到此为止：下次启动重新自动连接
         if (userStopped) setUserStopped(false)
-        if (!startedByTrigger || state != ProxyState.Running || stopJob != null) return
+        // 关闭只看「名单应用是否还在用」，不看这个会话是谁开的：
+        // 磁贴、ShortX、外部 intent 起的会话同样要按倒计时关掉。
+        // 但从未见过名单应用前台的会话（用户手动开的）不动，免得刚开就被关。
+        if (!sawWatchedForeground || state != ProxyState.Running || stopJob != null) return
         stopJob = scope.launch {
             delay(STOP_GRACE_MS)
-            if (ProxyServiceBridge.state.value.state == ProxyState.Running && startedByTrigger) {
+            if (ProxyServiceBridge.state.value.state == ProxyState.Running) {
                 stopRequestedByUs = true
                 stopIssuedAt = SystemClock.elapsedRealtime()
                 controller.stop()
