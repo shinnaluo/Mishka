@@ -673,9 +673,6 @@
     <string name="notification_app_trigger_waiting_root">等待 root 授權：請在 Magisk / KernelSU 裡允許 Mishka</string>
     <string name="notification_app_trigger_last_start">上次啟動：偵測 %1$s + 起核 %2$s</string>
     <string name="notification_app_trigger_need_vpn">需要一次 VPN 授權：點開 Mishka 連線一次即可</string>
-    <string name="home_app_process">應用程式處理程序</string>
-    <string name="home_cpu_one_core">CPU · 單核心</string>
-    <string name="home_memory_pss">記憶體 · PSS</string>
     <string name="proxy_delay_unsupported">不支援</string>
     <string name="proxy_delay_refused">被拒絕</string>
     <string name="proxy_test_and_select_best">測速並選最佳</string>
