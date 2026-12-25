@@ -94,10 +94,6 @@ object StorageKeys {
     // 自动关闭不生效时，这串数字能直接说明是哪个应用在后台撑住了判定
     const val APP_TRIGGER_LAST_ALIVE = "app_trigger_last_alive"
 
-    // 关闭判定：false = 名单应用进程全部消失才关（默认）；true = 只要不再处于前台就关。
-    // 后者用于「后台常驻服务一直撑着进程」导致始终不关的情况
-    const val APP_TRIGGER_VISIBLE_ONLY = "app_trigger_visible_only"
-
     // 离开名单应用后等多少秒自动关闭（0 = 只在进程全部退出时关）。
     // 进程是否存活区分不出「前台服务撑着的后台进程」，所以关闭主要靠这条倒计时
     const val APP_TRIGGER_CLOSE_DELAY_SEC = "app_trigger_close_delay_sec"

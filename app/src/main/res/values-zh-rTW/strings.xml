@@ -698,8 +698,6 @@
     <string name="app_trigger_last_cost">上次執行 — 開 %1$s（偵測 %2$s，來源：%3$s），關 %4$s</string>
     <string name="app_trigger_source_event">系統事件</string>
     <string name="app_trigger_source_heartbeat">定時掃描</string>
-    <string name="app_trigger_visible_only">切出前景即斷開</string>
-    <string name="app_trigger_visible_only_summary">省電優先：應用轉入背景就關代理。預設關閉，此時要等應用進程全部退出才關</string>
     <string name="app_trigger_close_delay">離開後自動關閉</string>
     <string name="app_trigger_diag_title">Mishka 依應用自動連線診斷</string>
     <string name="app_trigger_diag_copy">複製診斷資訊</string>

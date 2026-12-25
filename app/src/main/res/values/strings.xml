@@ -702,8 +702,6 @@
     <string name="app_trigger_last_cost">Last run — on %1$s (detect %2$s, via %3$s), off %4$s</string>
     <string name="app_trigger_source_event">system events</string>
     <string name="app_trigger_source_heartbeat">periodic scan</string>
-    <string name="app_trigger_visible_only">Disconnect when leaving foreground</string>
-    <string name="app_trigger_visible_only_summary">Power-saving: proxy turns off once the app goes to background. Off by default, where it waits until every process of the app exits</string>
     <string name="app_trigger_close_delay">Auto disconnect</string>
     <string name="app_trigger_diag_title">Mishka app trigger diagnostics</string>
     <string name="app_trigger_diag_copy">Copy diagnostics</string>
