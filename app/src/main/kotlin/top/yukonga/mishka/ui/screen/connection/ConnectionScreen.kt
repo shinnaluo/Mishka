@@ -100,9 +100,10 @@ fun ConnectionScreen(
     val context = LocalContext.current
     // 包名 → 应用名解析缓存：连接列表每秒刷新，避免重复查 packageManager
     val labelCache = remember { mutableStateMapOf<String, String>() }
+    val unknownLabel = stringResource(R.string.connection_process_unknown)
     val resolveLabel: (String) -> String = { process ->
         if (process.isEmpty()) {
-            stringResource(R.string.connection_process_unknown)
+            unknownLabel
         } else {
             labelCache[process] ?: runCatching {
                 val pm = context.packageManager
