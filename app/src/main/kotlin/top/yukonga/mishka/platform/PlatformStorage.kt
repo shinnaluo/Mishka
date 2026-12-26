@@ -8,10 +8,6 @@ object StorageKeys {
     // 服务状态
     const val SERVICE_WAS_RUNNING = "service_was_running"
 
-    // 打开应用时自动连接。与开机自启（BootStartManager 的组件位）相互独立：后者只在关机前
-    // 代理在运行时恢复，这个不看上次状态，只要有可用订阅就启动
-    const val AUTO_CONNECT_ON_LAUNCH = "auto_connect_on_launch"
-
     // 订阅
     const val ACTIVE_PROFILE_UUID = "active_profile_uuid"
     const val ACTIVE_PROFILE_NAME = "active_profile_name"
@@ -66,41 +62,6 @@ object StorageKeys {
     const val APP_PROXY_MODE = "app_proxy_mode"
     const val APP_PROXY_PACKAGES = "app_proxy_packages"
 
-    // 按应用自动连接是否走 root 通路。true 时由 RootTriggerService 常驻监听进程，
-    // 无障碍服务退居备用（无 root 时才需要用户去系统里开启）
-    const val APP_TRIGGER_ROOT_ENABLED = "app_trigger_root_enabled"
-
-    // 触发自动连接的名单，与「分应用代理」的受代理名单分开：
-    // 一个决定「谁来开代理」，一个决定「代理谁的流量」，两者可以完全不同
-    const val APP_TRIGGER_PACKAGES = "app_trigger_packages"
-
-    // 老版本把触发名单和受代理名单合成一份，升级后首次启动时按受代理名单补一次，
-    // 之后两份各自独立，用户改了哪份就是哪份
-    const val APP_TRIGGER_MIGRATED = "app_trigger_migrated"
-
-    // 当前这个代理会话是不是由「按应用自动连接」拉起来的。必须落盘：
-    // 服务被系统回收后 START_STICKY 重建时内存状态全丢，不落盘就再也不会去关它
-    const val APP_TRIGGER_OWNED = "app_trigger_owned"
-
-    // 用户手动断开过的标记：只要名单应用还在跑就不要再自动拉起，
-    // 等名单应用全部退出、或用户重新打开某个名单应用时才清掉
-    const val APP_TRIGGER_USER_STOP = "app_trigger_user_stop"
-
-    // 上一次自动起停的耗时摘要（形如「开 检测 0.3s 起核 2.1s · 关 1.4s」），
-    // 写到设置页里给用户看：连上之后状态通知会被收掉，光靠通知看不到这些数字
-    const val APP_TRIGGER_LAST_COST = "app_trigger_last_cost"
-
-    // 最近一拍仍被判「在用」的进程与它们的 oom_score_adj。
-    // 自动关闭不生效时，这串数字能直接说明是哪个应用在后台撑住了判定
-    const val APP_TRIGGER_LAST_ALIVE = "app_trigger_last_alive"
-
-    // 离开名单应用后等多少秒自动关闭（0 = 只在进程全部退出时关）。
-    // 进程是否存活区分不出「前台服务撑着的后台进程」，所以关闭主要靠这条倒计时
-    const val APP_TRIGGER_CLOSE_DELAY_SEC = "app_trigger_close_delay_sec"
-
-    // 最近若干拍子的判定摘要（滚动覆盖），自动起停不生效时用来定位卡在哪一步
-    const val APP_TRIGGER_DIAG_LOG = "app_trigger_diag_log"
-
     // 代理页设置
     const val PROXY_NODE_SORT_OPTION = "proxy_node_sort_option"
     const val PROXY_GROUP_SHOW_ICONS = "proxy_group_show_icons"
@@ -140,11 +101,6 @@ object StorageKeys {
     const val PRIVATE_DNS_LINK_ACTIVE = "private_dns_link_active"
     const val PRIVATE_DNS_LINK_SAVED_MODE = "private_dns_link_saved_mode"
     const val PRIVATE_DNS_LINK_SAVED_SPECIFIER = "private_dns_link_saved_specifier"
-
-    // 自动关闭的落地状态：关闭保险靠这三个键判断「关闭是否真的发生了」
-    const val APP_TRIGGER_CLOSE_WANTED = "app_trigger_close_wanted"
-    const val APP_TRIGGER_SESSION_UP = "app_trigger_session_up"
-    const val APP_TRIGGER_LAST_TICK_AT = "app_trigger_last_tick_at"
 
     const val WEBDAV_URL = "webdav_url"
     const val WEBDAV_USERNAME = "webdav_username"

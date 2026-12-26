@@ -104,9 +104,6 @@ class MishkaTunService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         NotificationHelper.createChannels(this)
-        // 代理一起来就顺手确认监听服务还在：厂商 ROM 会回收降级成后台的服务组件，
-        // 进程靠着 VPN 前台服务活着，监听却断了，那就再也没人去关代理
-        runCatching { MishkaApplication.instance.ensureAppTriggerService() }
         try {
             startForeground(
                 NotificationHelper.NOTIFICATION_ID_VPN,

@@ -129,47 +129,7 @@
             android:exported="false"
             android:process=":profiles" />
 
-        <!-- 按应用触发代理：只收 typeWindowStateChanged，不读窗口内容（见 res/xml/app_trigger.xml）。
-             accessibilityFeedbackType 声明为 generic，避免系统当成输入法/读屏类无障碍服务。 -->
-        <service
-            android:name=".service.AppTriggerService"
-            android:exported="true"
-            android:label="@string/accessibility_service_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/app_trigger" />
-        </service>
-
-        <!-- 按应用触发的 root 通路：常驻 root shell 扫 /proc，不需要无障碍。 -->
-        <service
-            android:name=".service.RootTriggerService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps a root shell watching whether the user-selected apps are running, so the proxy can start and stop with them." />
-        </service>
-
-        <receiver
-            android:name=".service.AppTriggerRootBootReceiver"
-            android:enabled="false"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-            </intent-filter>
-        </receiver>
-
         <!-- 通知栏快捷动作（换订阅 / 最优节点）落地端：广播入口，不出窗口、不打断当前应用 -->
-        <!-- 自动关闭的最后一道保险：监听服务被系统回收 / 心跳停摆时，仍然能把隧道关掉 -->
-        <receiver
-            android:name=".service.AppTriggerCloseGuardReceiver"
-            android:exported="false" />
-
         <receiver
             android:name=".service.QuickActionReceiver"
             android:exported="false" />

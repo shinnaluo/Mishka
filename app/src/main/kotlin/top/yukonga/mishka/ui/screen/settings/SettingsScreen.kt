@@ -1,8 +1,5 @@
 package top.yukonga.mishka.ui.screen.settings
 
-import android.content.Intent
-import android.provider.Settings
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,16 +16,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -36,21 +30,12 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import top.yukonga.mishka.BuildConfig
 import top.yukonga.mishka.R
 import top.yukonga.mishka.platform.BootStartManager
 import top.yukonga.mishka.platform.PlatformStorage
 import top.yukonga.mishka.platform.ProxyServiceBridge
 import top.yukonga.mishka.platform.StorageKeys
-import top.yukonga.mishka.service.RootProbe
-import top.yukonga.mishka.service.RootTriggerService
 import top.yukonga.mishka.ui.component.AdaptiveTopAppBar
 import top.yukonga.mishka.ui.component.CardItem
 import top.yukonga.mishka.ui.component.GlassDialogTextButton
@@ -86,7 +71,6 @@ fun SettingsScreen(
     onNavigateExternalControl: () -> Unit = {},
     onNavigateAutomation: () -> Unit = {},
     onNavigateAppProxy: () -> Unit = {},
-    onNavigateAppTrigger: () -> Unit = {},
     onNavigateWifiPolicy: () -> Unit = {},
     onNavigateThemeSettings: () -> Unit = {},
     onNavigateFileManager: () -> Unit = {},
@@ -104,9 +88,6 @@ fun SettingsScreen(
     var isAutoStartEnabled by remember {
         mutableStateOf(bootStartManager?.isEnabled() ?: false)
     }
-    var isAutoConnectEnabled by remember {
-        mutableStateOf(storage?.getString(StorageKeys.AUTO_CONNECT_ON_LAUNCH, "false") == "true")
-    }
     var isDynamicNotificationEnabled by remember {
         mutableStateOf(storage?.getString(StorageKeys.DYNAMIC_NOTIFICATION, "true") != "false")
     }
@@ -118,9 +99,6 @@ fun SettingsScreen(
     }
     var isHideTaskCardEnabled by remember {
         mutableStateOf(storage?.getString(StorageKeys.HIDE_TASK_CARD, "false") == "true")
-    }
-    var isAppTriggerRootEnabled by remember {
-        mutableStateOf(storage?.getString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false") == "true")
     }
     // 测速地址与超时：地址留空表示跟随订阅里的组 url
     var speedTestUrl by remember {
@@ -142,30 +120,8 @@ fun SettingsScreen(
     val privateDnsHostTextState = rememberTextFieldState()
     var showSpeedTestUrlDialog by remember { mutableStateOf(false) }
     val speedTestUrlTextState = rememberTextFieldState()
-    var rootChecking by remember { mutableStateOf(false) }
-    // 触发名单数量：只算「确实还装着的应用」，名单里已卸载的残留包名不算，
-    // 否则这里显示的数字会和名单页里能看到的勾选对不上
-    var triggerCount by remember { mutableStateOf(0) }
-    val triggerCountScope = rememberCoroutineScope()
-    val triggerCountContext = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, storage) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && storage != null) {
-                triggerCountScope.launch {
-                    triggerCount = withContext(Dispatchers.IO) {
-                        readInstalledTriggerCount(triggerCountContext, storage)
-                    }
-                }
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-    val scope = rememberCoroutineScope()
     val backdrop = rememberBlurBackdrop()
     val blurActive = backdrop != null
-    val context = LocalContext.current
 
     Scaffold(
         modifier = modifier,
@@ -379,17 +335,6 @@ fun SettingsScreen(
                             },
                         )
                     })
-                    add(CardItem("autoConnect") {
-                        SwitchPreference(
-                            title = stringResource(R.string.settings_auto_connect),
-                            summary = stringResource(R.string.settings_auto_connect_summary),
-                            checked = isAutoConnectEnabled,
-                            onCheckedChange = { checked ->
-                                storage?.putString(StorageKeys.AUTO_CONNECT_ON_LAUNCH, if (checked) "true" else "false")
-                                isAutoConnectEnabled = checked
-                            },
-                        )
-                    })
                     if (bootStartManager != null) {
                         add(CardItem("autoRestart") {
                             SwitchPreference(
@@ -403,75 +348,6 @@ fun SettingsScreen(
                             )
                         })
                     }
-                    add(CardItem("appTrigger") {
-                        // 有 root 时走 RootTriggerService（常驻 root shell 看进程），压根不需要无障碍；
-                        // 只有拿不到 root 才回退到无障碍方式，那时才需要用户去系统里开启
-                        SwitchPreference(
-                            title = stringResource(R.string.settings_app_trigger),
-                            summary = stringResource(
-                                if (rootChecking) R.string.settings_app_trigger_checking_root
-                                else if (isAppTriggerRootEnabled) R.string.settings_app_trigger_summary_root
-                                else R.string.settings_app_trigger_summary,
-                            ),
-                            checked = isAppTriggerRootEnabled,
-                            onCheckedChange = { checked ->
-                                if (rootChecking) return@SwitchPreference
-                                if (!checked) {
-                                    storage?.putString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false")
-                                    isAppTriggerRootEnabled = false
-                                    runCatching {
-                                        context.startService(
-                                            Intent(context, RootTriggerService::class.java).setAction(RootTriggerService.ACTION_STOP),
-                                        )
-                                    }
-                                } else {
-                                    rootChecking = true
-                                    scope.launch {
-                                        val granted = RootProbe.isAvailable()
-                                        rootChecking = false
-                                        if (granted) {
-                                            storage?.putString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "true")
-                                            isAppTriggerRootEnabled = true
-                                            runCatching {
-                                                ContextCompat.startForegroundService(
-                                                    context,
-                                                    Intent(context, RootTriggerService::class.java),
-                                                )
-                                            }
-                                        } else {
-                                            isAppTriggerRootEnabled = false
-                                            Toast.makeText(context, R.string.settings_app_trigger_root_denied, Toast.LENGTH_LONG).show()
-                                            runCatching {
-                                                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                                            }
-                                        }
-                                    }
-                                }
-                            },
-                        )
-                    })
-                    if (!isAppTriggerRootEnabled) {
-                        add(CardItem("appTriggerAccessibility") {
-                            ArrowPreference(
-                                title = stringResource(R.string.settings_app_trigger_accessibility),
-                                summary = stringResource(R.string.settings_app_trigger_accessibility_summary),
-                                onClick = {
-                                    runCatching {
-                                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                                    }
-                                },
-                            )
-                        })
-                    }
-                    // 两份名单分开：触发名单决定谁开代理，受代理名单决定谁的流量走代理
-                    add(CardItem("appTriggerList") {
-                        ArrowPreference(
-                            title = stringResource(R.string.settings_app_trigger_list),
-                            summary = stringResource(R.string.settings_app_trigger_list_summary, triggerCount),
-                            onClick = onNavigateAppTrigger,
-                            holdDownState = selectedRoute is Route.AppTrigger,
-                        )
-                    })
                     add(CardItem("theme") {
                         ArrowPreference(
                             title = stringResource(R.string.settings_theme_title),

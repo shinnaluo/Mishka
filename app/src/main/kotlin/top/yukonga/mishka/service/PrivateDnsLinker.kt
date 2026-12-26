@@ -107,7 +107,7 @@ internal object PrivateDnsLinker {
         val process = runCatching {
             ProcessBuilder(su, "-c", command).redirectErrorStream(true).start()
         }.getOrNull() ?: return false
-        // 一次性 su：和 RootProbe / 关闭守卫一样带超时强杀；授权框没人点时不能让子进程常驻，
+        // 一次性 su：带超时强杀；授权框没人点时不能让子进程常驻，
         // 也不能阻塞状态收集协程，导致后面的断开恢复一直跑不到。
         val finished = runCatching { process.waitFor(SU_TIMEOUT_SECONDS, TimeUnit.SECONDS) }
             .getOrDefault(false)

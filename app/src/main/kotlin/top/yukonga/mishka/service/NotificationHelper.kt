@@ -46,18 +46,6 @@ object NotificationHelper {
     // 事件通知用固定 id 互相覆盖，只保留最新一条，避免在通知栏堆积历史事件
     private const val NOTIFICATION_ID_WIFI_POLICY_EVENT = 4
 
-    // 按应用自动连接（root 通路）的服务通知与一次性提示
-    private const val CHANNEL_APP_TRIGGER = "mishka_app_trigger"
-    const val NOTIFICATION_ID_APP_TRIGGER = 5
-    private const val NOTIFICATION_ID_APP_TRIGGER_EVENT = 6
-
-    /**
-     * 服务状态通知单开一条「低」重要性渠道。原来复用 IMPORTANCE_MIN 的渠道，
-     * 小米等 ROM 会把「最低」渠道默认折叠/隐藏，通知就凭空消失了；
-     * 渠道建好之后重要性改不了，只能换新 id。
-     */
-    private const val CHANNEL_APP_TRIGGER_STATUS = "mishka_app_trigger_status"
-
     /** per 订阅的更新进度通知 id。落在 [PROFILE_PROGRESS_ID_BASE] 之上的独立区间。 */
     fun profileProgressId(uuid: String): Int =
         PROFILE_PROGRESS_ID_BASE + (uuid.hashCode() and 0xFFFF)
@@ -106,23 +94,6 @@ object NotificationHelper {
                     NotificationManager.IMPORTANCE_DEFAULT,
                 ).apply {
                     description = context.getString(R.string.channel_wifi_policy_event_desc)
-                },
-                NotificationChannel(
-                    CHANNEL_APP_TRIGGER,
-                    context.getString(R.string.channel_app_trigger_name),
-                    NotificationManager.IMPORTANCE_MIN,
-                ).apply {
-                    description = context.getString(R.string.channel_app_trigger_desc)
-                    setShowBadge(false)
-                },
-                NotificationChannel(
-                    CHANNEL_APP_TRIGGER_STATUS,
-                    context.getString(R.string.channel_app_trigger_status_name),
-                    NotificationManager.IMPORTANCE_LOW,
-                ).apply {
-                    description = context.getString(R.string.channel_app_trigger_status_desc)
-                    setShowBadge(false)
-                    setSound(null, null)
                 },
             )
         )
@@ -201,7 +172,6 @@ object NotificationHelper {
         downloadTotal: String,
         uploadSpeed: String,
         downloadSpeed: String,
-        triggerApp: String? = null,
     ): Notification {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -213,13 +183,7 @@ object NotificationHelper {
 
         val actions = quickActions(context, QUICK_ACTION_REQUEST_BASE + 2)
         val title = "$profileName • $uploadTotal↑ $downloadTotal↓"
-        // 触发应用名拼在速率行末尾：系统模板里 setContentInfo 在 HyperOS 上不渲染，
-        // 自定义布局又会把系统动作按钮顶掉，所以只能用文字带上。
-        val content = if (triggerApp.isNullOrEmpty()) {
-            "$uploadSpeed↑ $downloadSpeed↓"
-        } else {
-            "$uploadSpeed↑ $downloadSpeed↓ · $triggerApp"
-        }
+        val content = "$uploadSpeed↑ $downloadSpeed↓"
         val builder = Notification.Builder(context, CHANNEL_VPN)
             .setContentTitle(title)
             .setContentText(content)
@@ -276,62 +240,6 @@ object NotificationHelper {
 
         context.getSystemService(NotificationManager::class.java)
             .notify(NOTIFICATION_ID_WIFI_POLICY_EVENT, notification)
-    }
-
-    // === 按应用自动连接（root 通路）===
-
-    fun buildAppTriggerNotification(
-        context: Context,
-        waitingRoot: Boolean = false,
-    ): Notification {
-        val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            context, NOTIFICATION_ID_APP_TRIGGER, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        val base = context.getString(
-            if (waitingRoot) R.string.notification_app_trigger_waiting_root
-            else R.string.notification_app_trigger_service_content,
-        )
-        // 只写状态本身：上次启动耗时那串字对日常使用没有意义，留在设置页的诊断行里
-        val text = base
-
-        return Notification.Builder(context, CHANNEL_APP_TRIGGER_STATUS)
-            .setContentTitle(context.getString(R.string.notification_app_trigger_title))
-            .setContentText(text)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentIntent(pendingIntent)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setCategory(Notification.CATEGORY_SERVICE)
-            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-            .build()
-    }
-
-    /** 缺 VPN 授权时的一次性提示：root 通路没有 Activity，只能靠通知把用户引回应用连一次。 */
-    fun notifyAppTriggerNeedsVpn(context: Context) {
-        val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            context, NOTIFICATION_ID_APP_TRIGGER_EVENT, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        val notification = Notification.Builder(context, CHANNEL_APP_TRIGGER)
-            .setContentTitle(context.getString(R.string.notification_app_trigger_title))
-            .setContentText(context.getString(R.string.notification_app_trigger_need_vpn))
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentIntent(pendingIntent)
-            .setAutoCancel(true)
-            .setCategory(Notification.CATEGORY_STATUS)
-            .build()
-
-        context.getSystemService(NotificationManager::class.java)
-            .notify(NOTIFICATION_ID_APP_TRIGGER_EVENT, notification)
     }
 
     // === 配置更新进度通知 ===

@@ -64,9 +64,6 @@ class ProxyServiceController(private val context: Context) {
 
     private val storage by lazy { PlatformStorage(context) }
 
-    // 见 verifyAndSyncState：自动连接每进程只消费一次
-    private var launchAutoConnectConsumed = false
-
     val status: StateFlow<ProxyServiceStatus> = ProxyServiceBridge.state
     val startupProgress: StateFlow<StartupProgress?> = ProxyServiceBridge.startupProgress
 
@@ -369,12 +366,6 @@ class ProxyServiceController(private val context: Context) {
     fun hasVpnPermission(): Boolean = VpnService.prepare(context) == null
 
     fun verifyAndSyncState() {
-        // 「打开应用时自动连接」是每次冷启动一次的意图：controller 由 Koin 以 single 提供，
-        // 标记随进程存活，因此回前台的后续 onResume 不再触发——否则用户手动停止后切回来又被拉起
-        val autoConnect = !launchAutoConnectConsumed &&
-                storage.getString(StorageKeys.AUTO_CONNECT_ON_LAUNCH, "false") == "true"
-        launchAutoConnectConsumed = true
-
         val wasRunning = storage.getString(StorageKeys.SERVICE_WAS_RUNNING, "false") == "true"
         val bridgeState = ProxyServiceBridge.state.value.state
 
@@ -391,15 +382,6 @@ class ProxyServiceController(private val context: Context) {
         if (wasRunning) {
             storage.putString(StorageKeys.SERVICE_WAS_RUNNING, "false")
         }
-        if (autoConnect) launchAutoConnect()
-    }
-
-    /**
-     * 冷启动没有可用会话时不打断用户；VPN 授权后再校验原会话能否启动。
-     */
-    private fun launchAutoConnect() {
-        val id = startableSessionId() ?: return
-        if (hasVpnPermission()) startValidated(id) else requestVpnPermission(id)
     }
 
     companion object {

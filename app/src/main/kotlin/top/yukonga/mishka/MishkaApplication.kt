@@ -1,7 +1,6 @@
 package top.yukonga.mishka
 
 import android.app.Application
-import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.util.Log
@@ -20,14 +19,12 @@ import top.yukonga.mishka.di.dataModule
 import top.yukonga.mishka.di.viewModelModule
 import top.yukonga.mishka.platform.AppFunctionsController
 import top.yukonga.mishka.platform.PlatformStorage
-import top.yukonga.mishka.platform.StorageKeys
 import top.yukonga.mishka.platform.SystemDnsObserver
 import top.yukonga.mishka.platform.initToastPlatform
 import top.yukonga.mishka.service.NotificationHelper
 import top.yukonga.mishka.service.PrivateDnsLinker
 import top.yukonga.mishka.service.ProfileFileOps
 import top.yukonga.mishka.service.ProfileUpdateScheduler
-import top.yukonga.mishka.service.RootTriggerService
 
 class MishkaApplication : Application() {
 
@@ -70,7 +67,6 @@ class MishkaApplication : Application() {
         }
         updateScheduler.start()
         PrivateDnsLinker.start(this, storage, appScope)
-        ensureAppTriggerService()
         appFunctionsController.syncEnabledState()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -79,20 +75,6 @@ class MishkaApplication : Application() {
             HiddenApiBypass.addHiddenApiExemptions("Landroid/content/pm/ApplicationInfo;->setEnableOnBackInvokedCallback")
             setEnableOnBackInvokedCallback(applicationInfo, enable)
         }
-    }
-
-    /**
-     * 按应用自动连接（root 通路）的自愈：功能开着但服务被系统清掉、或升级后没被拉起来时，
-     * 应用进程一启动就把它补上。已经是前台运行时再发一次 intent 只是多一次 onStartCommand，无副作用。
-     */
-    fun ensureAppTriggerService() {
-        val enabled = runCatching {
-            PlatformStorage(this).getString(StorageKeys.APP_TRIGGER_ROOT_ENABLED, "false") == "true"
-        }.getOrDefault(false)
-        if (!enabled) return
-        runCatching {
-            startForegroundService(Intent(this, RootTriggerService::class.java))
-        }.onFailure { Log.w(TAG, "ensureAppTriggerService failed: ${it.javaClass.simpleName}") }
     }
 
     companion object {

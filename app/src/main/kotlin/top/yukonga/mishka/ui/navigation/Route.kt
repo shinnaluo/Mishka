@@ -67,9 +67,6 @@ sealed interface Route : NavKey {
     data object AppProxy : Route
 
     @Serializable
-    data object AppTrigger : Route
-
-    @Serializable
     data object WifiPolicy : Route
 
     @Serializable
