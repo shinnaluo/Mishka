@@ -116,7 +116,7 @@ internal object PrivateDnsLinker {
             return false
         }
         runCatching { process.inputStream.bufferedReader().readText() }
-        process.exitValue() == 0
+        return process.exitValue() == 0
     }
 
     /** 值来自用户输入，拼进 shell 前只保留安全字符，避免被当成命令分隔符。 */
