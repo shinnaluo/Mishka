@@ -338,6 +338,7 @@
     <string name="tailscale_devices_loading">正在載入裝置…</string>
     <string name="tailscale_devices_empty">此 tailnet 沒有其他可見的裝置。</string>
     <string name="tailscale_device_online">上線</string>
+    <string name="tailscale_exit_node_badge">退出節點</string>
     <string name="tailscale_device_offline">離線</string>
     <string name="tailscale_device_unknown">未知</string>
     <string name="tailscale_device_summary">%1$s · %2$s</string>

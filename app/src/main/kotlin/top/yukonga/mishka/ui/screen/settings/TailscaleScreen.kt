@@ -28,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -253,9 +254,13 @@ private fun TailscaleContent(
                             ))
                         }))
                     } else {
+                        val exitNodeMatch: (TailscaleDevice) -> Boolean = { device ->
+                            val pinned = exitStatus.node
+                            !pinned.isNullOrBlank() && (device.dnsName == pinned || device.address == pinned)
+                        }
                         groupedCardItems("devices", orderedDevices?.map { device ->
                             CardItem(device.id) {
-                                TailscaleDeviceRow(device) {
+                                TailscaleDeviceRow(device, isExitNode = exitNodeMatch(device)) {
                                     deviceDialog?.dismiss()
                                     deviceDialog = DeviceDialogState(device, session.generation)
                                 }
@@ -455,7 +460,7 @@ private fun TailscaleConnectionCard(
 }
 
 @Composable
-private fun TailscaleDeviceRow(device: TailscaleDevice, onClick: () -> Unit) {
+private fun TailscaleDeviceRow(device: TailscaleDevice, isExitNode: Boolean, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     val label = when (device.online) {
         true -> R.string.tailscale_device_online
@@ -477,12 +482,24 @@ private fun TailscaleDeviceRow(device: TailscaleDevice, onClick: () -> Unit) {
             Icon(tailscaleDeviceIcon(device.os), contentDescription = null, modifier = TailscaleLeadingIcon, tint = colors.onSurfaceVariantSummary)
         },
         endActions = {
-            Text(
-                text = stringResource(label),
-                style = MiuixTheme.textStyles.body2,
-                color = tint,
-                modifier = Modifier.squircleBackground(container, 6.dp).padding(horizontal = 8.dp, vertical = 3.dp),
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (isExitNode) {
+                    Text(
+                        text = stringResource(R.string.tailscale_exit_node_badge),
+                        style = MiuixTheme.textStyles.body2,
+                        color = colors.onPrimary,
+                        modifier = Modifier
+                            .squircleBackground(colors.primary, 6.dp)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+                Text(
+                    text = stringResource(label),
+                    style = MiuixTheme.textStyles.body2,
+                    color = tint,
+                    modifier = Modifier.squircleBackground(container, 6.dp).padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
         },
     )
 }

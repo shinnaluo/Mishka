@@ -338,6 +338,7 @@
     <string name="tailscale_devices_loading">正在加载设备…</string>
     <string name="tailscale_devices_empty">此 tailnet 中没有其他可见设备。</string>
     <string name="tailscale_device_online">在线</string>
+    <string name="tailscale_exit_node_badge">退出节点</string>
     <string name="tailscale_device_offline">离线</string>
     <string name="tailscale_device_unknown">未知</string>
     <string name="tailscale_device_summary">%1$s · %2$s</string>
