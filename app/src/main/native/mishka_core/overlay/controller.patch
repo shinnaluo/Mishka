@@ -38,7 +38,9 @@
 +		if embedMode {
 +			r.Get("/healthcheck", healthCheckGroup)
 +		}
-@@ -94,0 +99,21 @@
+@@ -95,2 +95,23 @@
+ 	render.JSON(w, r, dm)
+ }
 +
 +func healthCheckGroup(w http.ResponseWriter, r *http.Request) {
 +	proxy := r.Context().Value(CtxKeyProxy).(C.Proxy)
