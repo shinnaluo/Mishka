@@ -186,6 +186,20 @@ private fun TailscaleContent(
     }
     val showDevices = phase == TailscalePhase.Connected && vpnState != ProxyState.Stopping
     val devices = session.devices.takeIf { showDevices }
+    // 上次选中的退出节点置顶：按退出节点上报的 DNSName（去尾点）或 IP 匹配，其余保持原序
+    val orderedDevices = remember(devices, exitStatus.node) {
+        val pinned = exitStatus.node
+        if (devices == null || pinned.isBlank()) {
+            devices
+        } else {
+            val match: (TailscaleDevice) -> Boolean =
+                { it.dnsName == pinned || it.address == pinned }
+            buildList {
+                addAll(devices.filter(match))
+                addAll(devices.filterNot(match))
+            }
+        }
+    }
     PageBackdropBox(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             topBar = {
@@ -239,7 +253,7 @@ private fun TailscaleContent(
                             ))
                         }))
                     } else {
-                        groupedCardItems("devices", devices.map { device ->
+                        groupedCardItems("devices", orderedDevices?.map { device ->
                             CardItem(device.id) {
                                 TailscaleDeviceRow(device) {
                                     deviceDialog?.dismiss()
