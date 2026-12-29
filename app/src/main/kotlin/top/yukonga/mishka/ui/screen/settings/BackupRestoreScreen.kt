@@ -48,6 +48,7 @@ import top.yukonga.mishka.ui.component.groupedCardItems
 import top.yukonga.mishka.ui.component.overScrollVertical
 import top.yukonga.mishka.ui.util.horizontalCutoutPadding
 import top.yukonga.mishka.viewmodel.BackupViewModel
+import top.yukonga.mishka.data.backup.BackupManager
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -57,6 +58,7 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import java.text.SimpleDateFormat
@@ -77,6 +79,20 @@ fun BackupRestoreScreen(
     var showWebDavDialog by remember { mutableStateOf(false) }
     // 恢复来源（本地文件 / WebDAV）共用同一个覆盖确认对话框，确认后执行挂起的动作
     var pendingRestoreAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    // 备份范围勾选；未存过时默认三类全选，与历史全量备份一致
+    var categories by remember {
+        mutableStateOf(storage.getStringSet(
+            StorageKeys.BACKUP_INCLUDE_CATEGORIES, BackupManager.ALL_CATEGORIES
+        ).toSet())
+    }
+    fun toggleCategory(category: String, checked: Boolean) {
+        // 至少保留一项，避免空快照；空集合在 Manager 侧也回退全选兜底
+        val next = if (checked) categories + category else categories - category
+        if (next.isEmpty()) return
+        categories = next
+        storage.putStringSet(StorageKeys.BACKUP_INCLUDE_CATEGORIES, categories)
+    }
 
     val backdrop = rememberBlurBackdrop()
     val blurActive = backdrop != null
@@ -111,6 +127,36 @@ fun BackupRestoreScreen(
                 item(key = "hint") {
                     HintCard(text = stringResource(R.string.backup_hint))
                 }
+                groupedCardItems(
+                    keyPrefix = "backup_scope",
+                    outerBottomPadding = 12.dp,
+                    items = buildList {
+                        add(CardItem(BackupManager.CATEGORY_PROFILES) {
+                            SwitchPreference(
+                                title = stringResource(R.string.backup_scope_profiles),
+                                summary = stringResource(R.string.backup_scope_profiles_summary),
+                                checked = categories.contains(BackupManager.CATEGORY_PROFILES),
+                                onCheckedChange = { toggleCategory(BackupManager.CATEGORY_PROFILES, it) },
+                            )
+                        })
+                        add(CardItem(BackupManager.CATEGORY_SELECTIONS) {
+                            SwitchPreference(
+                                title = stringResource(R.string.backup_scope_selections),
+                                summary = stringResource(R.string.backup_scope_selections_summary),
+                                checked = categories.contains(BackupManager.CATEGORY_SELECTIONS),
+                                onCheckedChange = { toggleCategory(BackupManager.CATEGORY_SELECTIONS, it) },
+                            )
+                        })
+                        add(CardItem(BackupManager.CATEGORY_PREFS) {
+                            SwitchPreference(
+                                title = stringResource(R.string.backup_scope_prefs),
+                                summary = stringResource(R.string.backup_scope_prefs_summary),
+                                checked = categories.contains(BackupManager.CATEGORY_PREFS),
+                                onCheckedChange = { toggleCategory(BackupManager.CATEGORY_PREFS, it) },
+                            )
+                        })
+                    },
+                )
                 groupedCardItems(
                     keyPrefix = "backup_entries",
                     outerBottomPadding = 12.dp,

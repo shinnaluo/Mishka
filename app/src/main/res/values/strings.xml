@@ -626,6 +626,12 @@
     <string name="settings_backup_summary">Back up and restore via local file or WebDAV</string>
     <string name="backup_title">Backup &amp; Restore</string>
     <string name="backup_hint">Back up subscriptions, overrides and preferences to a WebDAV server as a single archive. Restoring overwrites local data.</string>
+    <string name="backup_scope_profiles">Subscriptions and configs</string>
+    <string name="backup_scope_profiles_summary">Imported and draft subscriptions and their configuration files</string>
+    <string name="backup_scope_selections">Node selections</string>
+    <string name="backup_scope_selections_summary">Per-profile selected proxy records</string>
+    <string name="backup_scope_prefs">App preferences</string>
+    <string name="backup_scope_prefs_summary">Settings, display options and Tailscale networking options</string>
     <string name="backup_server_url">Server URL</string>
     <string name="backup_username">Username</string>
     <string name="backup_password">Password</string>

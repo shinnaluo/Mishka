@@ -542,6 +542,12 @@
     <string name="settings_backup_summary">Резервное копирование и восстановление локально или через WebDAV</string>
     <string name="backup_title">Резервное копирование</string>
     <string name="backup_hint">Создание единого архива с подписками, переопределениями и настройками на сервере WebDAV. Восстановление перезапишет локальные данные.</string>
+    <string name="backup_scope_profiles">Подписки и конфигурации</string>
+    <string name="backup_scope_profiles_summary">Импортированные и черновые подписки с их конфигурациями</string>
+    <string name="backup_scope_selections">Выбор узлов</string>
+    <string name="backup_scope_selections_summary">Сохранённые выбранные узлы для каждой конфигурации</string>
+    <string name="backup_scope_prefs">Настройки приложения</string>
+    <string name="backup_scope_prefs_summary">Параметры, отображение и сетевые настройки Tailscale</string>
     <string name="backup_server_url">URL сервера</string>
     <string name="backup_username">Имя пользователя</string>
     <string name="backup_password">Пароль</string>

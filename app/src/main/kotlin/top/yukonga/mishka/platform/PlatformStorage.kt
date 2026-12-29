@@ -112,6 +112,9 @@ object StorageKeys {
     const val WEBDAV_URL = "webdav_url"
     const val WEBDAV_USERNAME = "webdav_username"
     const val WEBDAV_PASSWORD = "webdav_password"
+
+    // 备份范围勾选：纳入快照的类别集合（profiles/selections/prefs）；空集合视为全选
+    const val BACKUP_INCLUDE_CATEGORIES = "backup_include_categories"
 }
 
 class PlatformStorage(context: Context) {

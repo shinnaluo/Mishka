@@ -622,6 +622,12 @@
     <string name="settings_backup_summary">透過本機檔案或 WebDAV 備份與還原</string>
     <string name="backup_title">備份與還原</string>
     <string name="backup_hint">將訂閱、覆寫與偏好設定打包備份至 WebDAV 伺服器；還原會覆蓋本機資料。</string>
+    <string name="backup_scope_profiles">訂閱與設定檔</string>
+    <string name="backup_scope_profiles_summary">已匯入與草稿訂閱及其設定檔</string>
+    <string name="backup_scope_selections">節點選擇記錄</string>
+    <string name="backup_scope_selections_summary">各設定檔下已選取的節點記錄</string>
+    <string name="backup_scope_prefs">應用偏好</string>
+    <string name="backup_scope_prefs_summary">設定、顯示選項與 Tailscale 網路選項</string>
     <string name="backup_server_url">伺服器位址</string>
     <string name="backup_username">使用者名稱</string>
     <string name="backup_password">密碼</string>

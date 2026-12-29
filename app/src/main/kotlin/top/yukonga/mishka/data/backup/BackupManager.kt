@@ -100,6 +100,12 @@ class BackupManager(
             Files.createDirectories(it.toPath())
         }
 
+    /** 已勾选的备份类别；首次使用（未存过集合）视为全选，保持与历史全量备份一致。 */
+    private fun includedCategories(): Set<String> {
+        val saved = storage.getStringSet(StorageKeys.BACKUP_INCLUDE_CATEGORIES, emptySet())
+        return if (saved.isEmpty()) BackupManager.ALL_CATEGORIES else saved
+    }
+
     /** 打包到 SAF 文档。 */
     suspend fun exportTo(uri: Uri) = withContext(Dispatchers.IO) {
         // 先生成完整快照，读取失败或 VPN 仍在写缓存时不能截断已有的 SAF 备份。
@@ -127,20 +133,25 @@ class BackupManager(
         repository.withProfileLock {
             ProfileRevision.requireStopped()
             val prefs = storage.dumpAll()
+            val categories = includedCategories()
+            val includeProfiles = categories.contains(BackupManager.CATEGORY_PROFILES)
+            val includeSelections = categories.contains(BackupManager.CATEGORY_SELECTIONS)
+            val includePrefs = categories.contains(BackupManager.CATEGORY_PREFS)
             val snapshot = BackupSnapshot(
                 version = BACKUP_VERSION,
                 createdAt = System.currentTimeMillis(),
-                imported = importedDao.queryAll().map { it.toBackup() },
-                pending = pendingDao.queryAll().map { it.toBackup() },
-                selections = selectionDao.queryAll().map { BackupSelection(it.uuid, it.proxy, it.selected) },
-                stringPrefs = portableStringPrefs(prefs),
-                stringSetPrefs = prefs.filterKeys { it in SET_PREFS }
+                imported = if (includeProfiles) importedDao.queryAll().map { it.toBackup() } else emptyList(),
+                pending = if (includeProfiles) pendingDao.queryAll().map { it.toBackup() } else emptyList(),
+                selections = if (includeSelections) selectionDao.queryAll()
+                    .map { BackupSelection(it.uuid, it.proxy, it.selected) } else emptyList(),
+                stringPrefs = if (includePrefs) portableStringPrefs(prefs) else emptyMap(),
+                stringSetPrefs = if (includePrefs) prefs.filterKeys { it in SET_PREFS }
                     .mapNotNull { (k, v) ->
                         @Suppress("UNCHECKED_CAST")
                         (v as? Set<String>)?.let { k to it.toList() }
                     }
-                    .toMap(),
-                bootStartEnabled = bootStartManager.isEnabled(),
+                    .toMap() else emptyMap(),
+                bootStartEnabled = if (includePrefs) bootStartManager.isEnabled() else false,
             )
 
             val root = mihomoDir
@@ -148,6 +159,12 @@ class BackupManager(
             ZipOutputStream(out.buffered()).use { zip ->
                 zip.putEntry(ENTRY_SNAPSHOT, json.encodeToString(snapshot).toByteArray())
                 for (name in RESTORE_TARGETS) {
+                    // 目录按勾选类别归类：配置/缓存随订阅，override 随偏好
+                    val belongsToCategory = when (name) {
+                        OVERRIDE_FILE -> includePrefs
+                        else -> includeProfiles
+                    }
+                    if (!belongsToCategory) continue
                     val file = File(root, name)
                     if (Files.notExists(file.toPath(), NOFOLLOW_LINKS)) continue
                     if (Files.isSymbolicLink(file.toPath())) throw BackupException("Unexpected symlink: $file")
@@ -426,6 +443,12 @@ class BackupManager(
 
         private val RESTORE_TARGETS = listOf("imported", "pending", PROFILE_CACHE, OVERRIDE_FILE)
         private val PROFILE_UUID = Regex("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+
+        // 备份范围类别：订阅/配置、节点选择记录、全局偏好（含 Tailscale 组网设置）
+        internal const val CATEGORY_PROFILES = "profiles"
+        internal const val CATEGORY_SELECTIONS = "selections"
+        internal const val CATEGORY_PREFS = "prefs"
+        internal val ALL_CATEGORIES = setOf(CATEGORY_PROFILES, CATEGORY_SELECTIONS, CATEGORY_PREFS)
 
         // 只备份可跨设备恢复的偏好；允许列表同时限定键和值类型。
         private val SET_PREFS = setOf(

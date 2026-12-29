@@ -622,6 +622,12 @@
     <string name="settings_backup_summary">本地文件或 WebDAV 备份与恢复</string>
     <string name="backup_title">备份与恢复</string>
     <string name="backup_hint">将订阅、覆写与偏好设置打包备份到 WebDAV 服务器；恢复会覆盖本地数据。</string>
+    <string name="backup_scope_profiles">订阅与配置</string>
+    <string name="backup_scope_profiles_summary">已导入与草稿订阅及其配置文件</string>
+    <string name="backup_scope_selections">节点选择记录</string>
+    <string name="backup_scope_selections_summary">各配置下已选中的节点记录</string>
+    <string name="backup_scope_prefs">应用偏好</string>
+    <string name="backup_scope_prefs_summary">设置、显示选项与 Tailscale 组网选项</string>
     <string name="backup_server_url">服务器地址</string>
     <string name="backup_username">用户名</string>
     <string name="backup_password">密码</string>
