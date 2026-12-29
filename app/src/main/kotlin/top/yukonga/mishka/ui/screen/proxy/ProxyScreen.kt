@@ -103,6 +103,9 @@ import top.yukonga.mishka.ui.component.AdaptiveTopAppBar
 import top.yukonga.mishka.ui.component.AppSymbols
 import top.yukonga.mishka.ui.component.CardSegment
 import top.yukonga.mishka.ui.component.TopLayer
+import top.yukonga.mishka.ui.component.GlassDialogTextButton
+import top.yukonga.mishka.data.streaming.PlatformResult
+import top.yukonga.mishka.data.streaming.StreamingStatus
 import top.yukonga.mishka.ui.component.blur.BlurredBar
 import top.yukonga.mishka.ui.component.blur.LocalCollapsedRailTopObstruction
 import top.yukonga.mishka.ui.component.blur.LocalPageBackdrop
@@ -138,6 +141,8 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassIconDropdownMenu
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
@@ -196,6 +201,7 @@ fun ProxyScreen(
         onTestGroupTcp = { groupName -> viewModel?.testGroupTcpDelay(groupName) },
         onTestAndPickBest = { groupName -> viewModel?.testGroupAndSelectBest(groupName) },
         onTestLossAndPickBest = { groupName -> viewModel?.testGroupLossAndSelectBest(groupName) },
+        onDetectStreaming = { viewModel?.detectStreaming() },
         onUnfixProxy = { groupName -> viewModel?.unfixProxy(groupName) },
         onUpdateSortOption = { viewModel?.updateSortOption(it) },
         onUpdateSingleColumn = { viewModel?.updateSingleColumn(it) },
@@ -221,6 +227,7 @@ private fun ProxyScreenContent(
     onTestGroupTcp: (String) -> Unit = {},
     onTestAndPickBest: (String) -> Unit = {},
     onTestLossAndPickBest: (String) -> Unit = {},
+    onDetectStreaming: () -> Unit = {},
     onUnfixProxy: (String) -> Unit = {},
     onUpdateSortOption: (Int) -> Unit = {},
     onUpdateSingleColumn: (Boolean) -> Unit = {},
@@ -254,6 +261,7 @@ private fun ProxyScreenContent(
 
     val showPopup = remember { mutableStateOf(false) }
     val showSortPopup = remember { mutableStateOf(false) }
+    val showStreaming = remember { mutableStateOf(false) }
     val sortAnchor = rememberGlassPopupAnchor()
     val moreAnchor = rememberGlassPopupAnchor()
     val coroutineScope = rememberCoroutineScope()
@@ -978,6 +986,12 @@ private fun ProxyScreenContent(
         }
         val pickBestLabel = stringResource(R.string.proxy_test_and_select_best)
         val pickLossBestLabel = stringResource(R.string.proxy_test_loss_and_select_best)
+        val streamingBusy = uiState.streamingBusy
+        val streamingLabel = if (streamingBusy) {
+            stringResource(R.string.proxy_streaming_detecting)
+        } else {
+            stringResource(R.string.proxy_streaming_detect)
+        }
         val moreEntries = remember(
             singleColumn,
             showGroupIcons,
@@ -987,6 +1001,7 @@ private fun ProxyScreenContent(
             hideUnreachableLabel,
             pickBestLabel,
             pickLossBestLabel,
+            streamingLabel,
             selectedGroupName,
             groups,
         ) {
@@ -1032,6 +1047,18 @@ private fun ProxyScreenContent(
                         ),
                     ),
                 ),
+                DropdownEntry(
+                    items = listOf(
+                        DropdownItem(
+                            text = streamingLabel,
+                            selected = false,
+                            onClick = {
+                                onDetectStreaming()
+                                showStreaming.value = true
+                            },
+                        ),
+                    ),
+                ),
             )
         }
         TopLayer {
@@ -1066,6 +1093,37 @@ private fun ProxyScreenContent(
                 backdrop = pageBackdrop,
             )
         }
+        if (showStreaming.value) {
+            GlassDialog(
+                show = true,
+                backdrop = pageBackdrop,
+                title = stringResource(R.string.proxy_streaming_detect),
+                onDismissRequest = { showStreaming.value = false },
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (uiState.streamingBusy) {
+                        Text(
+                            text = stringResource(R.string.proxy_streaming_detecting),
+                            fontSize = 13.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    } else {
+                        uiState.streamingResults.forEach { result ->
+                            StreamingResultRow(result)
+                        }
+                    }
+                    GlassDialogTextButton(
+                        text = stringResource(R.string.common_close),
+                        modifier = Modifier.fillMaxWidth(),
+                        role = GlassDialogButtonRole.Primary,
+                        onClick = { showStreaming.value = false },
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1093,6 +1151,37 @@ private fun HoldDownEffect(holdDown: Boolean, interactionSource: MutableInteract
             current.value?.let { interactionSource.tryEmit(HoldDownInteraction.Release(it)) }
             current.value = null
         }
+    }
+}
+
+/** 流媒体探测单行：左侧平台名，右侧状态文案与配色。 */
+@Composable
+private fun StreamingResultRow(result: PlatformResult) {
+    val nameRes = when (result.key) {
+        "netflix" -> R.string.proxy_streaming_netflix
+        "disneyplus" -> R.string.proxy_streaming_disneyplus
+        else -> R.string.proxy_streaming_youtube
+    }
+    val (statusRes, statusColor) = when (result.status) {
+        StreamingStatus.UNLOCKED -> R.string.proxy_streaming_unlocked to StatusColors.healthy
+        StreamingStatus.BLOCKED -> R.string.proxy_streaming_blocked to StatusColors.danger
+        StreamingStatus.FAILED -> R.string.proxy_streaming_failed to
+            MiuixTheme.colorScheme.onSurfaceVariantSummary
+        StreamingStatus.UNKNOWN -> R.string.proxy_streaming_unknown to
+            MiuixTheme.colorScheme.onSurfaceVariantSummary
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = stringResource(nameRes),
+            modifier = Modifier.weight(1f),
+            fontSize = 13.sp,
+            color = MiuixTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = stringResource(statusRes),
+            fontSize = 13.sp,
+            color = statusColor,
+        )
     }
 }
 

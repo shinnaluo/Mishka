@@ -114,6 +114,10 @@ fun SettingsScreen(
             (storage?.getString(StorageKeys.SPEEDTEST_TIMEOUT_MS, "5000")?.toIntOrNull() ?: 5000) / 1000
         )
     }
+    // 流媒体解锁检测总开关，默认关；关闭时不发起任何平台探测
+    var streamingDetectEnabled by remember {
+        mutableStateOf(storage?.getString(StorageKeys.STREAMING_DETECT_ENABLED, "false") == "true")
+    }
     // 私人 DNS 联动：开关与地址放在设置首页的「网络」组里，不再藏进二级页面
     var privateDnsLinkEnabled by remember {
         mutableStateOf(storage?.getString(StorageKeys.PRIVATE_DNS_LINK_ENABLED, "false") == "true")
@@ -197,6 +201,20 @@ fun SettingsScreen(
                                 storage?.putString(
                                     StorageKeys.SPEEDTEST_TIMEOUT_MS,
                                     (next * 1000).toString(),
+                                )
+                            },
+                        )
+                    })
+                    add(CardItem("streamingDetect") {
+                        SwitchPreference(
+                            title = stringResource(R.string.settings_streaming_detect),
+                            summary = stringResource(R.string.settings_streaming_detect_summary),
+                            checked = streamingDetectEnabled,
+                            onCheckedChange = { v ->
+                                streamingDetectEnabled = v
+                                storage?.putString(
+                                    StorageKeys.STREAMING_DETECT_ENABLED,
+                                    v.toString(),
                                 )
                             },
                         )

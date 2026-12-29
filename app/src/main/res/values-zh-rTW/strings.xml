@@ -686,6 +686,15 @@
     <string name="proxy_delay_refused">被拒絕</string>
     <string name="proxy_test_and_select_best">測速並選最佳</string>
     <string name="proxy_test_loss_and_select_best">測丟包並選最佳</string>
+    <string name="proxy_streaming_detect">檢測串流解鎖</string>
+    <string name="proxy_streaming_detecting">偵測中…</string>
+    <string name="proxy_streaming_youtube">YouTube</string>
+    <string name="proxy_streaming_netflix">Netflix</string>
+    <string name="proxy_streaming_disneyplus">Disney+</string>
+    <string name="proxy_streaming_unlocked">可存取</string>
+    <string name="proxy_streaming_blocked">受限</string>
+    <string name="proxy_streaming_failed">失敗</string>
+    <string name="proxy_streaming_unknown">未知</string>
     <string name="proxy_test_group_tcp">測 TCP 握手</string>
     <string name="settings_network_settings_summary">代理埠、允許區域網路、DNS 覆寫</string>
     <string name="settings_allow_lan_summary">同一 Wi-Fi 或熱點下的裝置可把本機當代理（重新連線一次生效）</string>
@@ -693,6 +702,8 @@
     <string name="settings_speedtest_url_follow">跟隨訂閱（gstatic 204）</string>
     <string name="settings_speedtest_timeout">測速逾時</string>
     <string name="settings_speedtest_timeout_value">%1$d 秒</string>
+    <string name="settings_streaming_detect">串流解鎖偵測</string>
+    <string name="settings_streaming_detect_summary">對目前出口偵測公開串流端點，預設關閉</string>
     <string name="notification_action_fastest_node">最佳節點</string>
     <string name="notification_action_next_subscription">換訂閱</string>
     <string name="quick_action_proxy_not_running">代理未執行</string>

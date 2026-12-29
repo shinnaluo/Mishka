@@ -690,6 +690,15 @@
     <string name="proxy_delay_refused">Refused</string>
     <string name="proxy_test_and_select_best">Test and pick fastest</string>
     <string name="proxy_test_loss_and_select_best">Test packet loss and pick best</string>
+    <string name="proxy_streaming_detect">Detect streaming unlock</string>
+    <string name="proxy_streaming_detecting">Detecting…</string>
+    <string name="proxy_streaming_youtube">YouTube</string>
+    <string name="proxy_streaming_netflix">Netflix</string>
+    <string name="proxy_streaming_disneyplus">Disney+</string>
+    <string name="proxy_streaming_unlocked">Available</string>
+    <string name="proxy_streaming_blocked">Blocked</string>
+    <string name="proxy_streaming_failed">Failed</string>
+    <string name="proxy_streaming_unknown">Unknown</string>
     <string name="proxy_test_group_tcp">Test TCP handshake</string>
     <string name="settings_network_settings_summary">Proxy ports, allow LAN, DNS overrides</string>
     <string name="settings_allow_lan_summary">Devices on the same Wi-Fi or hotspot can use this phone as a proxy (reconnect to apply)</string>
@@ -697,6 +706,8 @@
     <string name="settings_speedtest_url_follow">Follow subscription (gstatic 204)</string>
     <string name="settings_speedtest_timeout">Latency test timeout</string>
     <string name="settings_speedtest_timeout_value">%1$d s</string>
+    <string name="settings_streaming_detect">Streaming unlock detection</string>
+    <string name="settings_streaming_detect_summary">Probe public streaming endpoints for the current exit; off by default</string>
     <string name="notification_action_fastest_node">Fastest</string>
     <string name="notification_action_next_subscription">Next profile</string>
     <string name="quick_action_proxy_not_running">Proxy is not running</string>

@@ -39,6 +39,8 @@ import top.yukonga.mishka.data.speedtest.DelayCacheStore
 import top.yukonga.mishka.data.speedtest.DelaySnapshot
 import top.yukonga.mishka.data.speedtest.ProxyEndpointIndex
 import top.yukonga.mishka.data.speedtest.TcpDelayProbe
+import top.yukonga.mishka.data.streaming.PlatformResult
+import top.yukonga.mishka.data.streaming.StreamingUnlockDetector
 import top.yukonga.mishka.domain.model.DelayResult
 import top.yukonga.mishka.domain.model.ProxyNode
 import top.yukonga.mishka.domain.repository.MihomoRepository
@@ -83,6 +85,9 @@ data class ProxyUiState(
     val testingTcpNodes: ImmutableSet<String> = persistentSetOf(),
     // 丢包率百分比（0~100），键是节点名；只有「测丢包」跑过的节点才有值
     val lossRates: ImmutableMap<String, Int> = persistentMapOf(),
+    // 流媒体解锁探测结果；未跑过或开关关闭时为空
+    val streamingResults: ImmutableList<PlatformResult> = persistentListOf(),
+    val streamingBusy: Boolean = false,
     val error: String = "",
     // mihomo 出站模式，小写；取不到配置时为空串
     val mode: String = "",
@@ -393,6 +398,28 @@ class ProxyViewModel(
                 clearSelection(group)
                 // now 由 mihomo 重新择优，本地推算不出
                 loadProxies()
+            }
+        }
+    }
+
+    /** 流媒体解锁探测：开关关闭时不发起任何请求；结果覆盖上一轮。 */
+    fun detectStreaming() {
+        val enabled = storage?.getString(StorageKeys.STREAMING_DETECT_ENABLED, "false") == "true"
+        if (!enabled || _uiState.value.streamingBusy) return
+        _uiState.value = _uiState.value.copy(
+            streamingBusy = true,
+            streamingResults = persistentListOf(),
+        )
+        viewModelScope.launch {
+            try {
+                val results = StreamingUnlockDetector.detectAll().toPersistentList()
+                _uiState.value = _uiState.value.copy(streamingResults = results)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Streaming detect failed", e)
+            } finally {
+                _uiState.value = _uiState.value.copy(streamingBusy = false)
             }
         }
     }

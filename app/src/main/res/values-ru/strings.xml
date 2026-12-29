@@ -697,6 +697,15 @@
     <string name="proxy_test_and_select_best">Проверить и выбрать лучший</string>
     <string name="proxy_test_group_tcp">Проверить TCP-рукопожатие</string>
     <string name="proxy_test_loss_and_select_best">Проверить потери и выбрать лучший</string>
+    <string name="proxy_streaming_detect">Проверить доступ к стримингам</string>
+    <string name="proxy_streaming_detecting">Проверка…</string>
+    <string name="proxy_streaming_youtube">YouTube</string>
+    <string name="proxy_streaming_netflix">Netflix</string>
+    <string name="proxy_streaming_disneyplus">Disney+</string>
+    <string name="proxy_streaming_unlocked">Доступно</string>
+    <string name="proxy_streaming_blocked">Заблокировано</string>
+    <string name="proxy_streaming_failed">Ошибка</string>
+    <string name="proxy_streaming_unknown">Неизвестно</string>
     <string name="quick_action_fastest_group">Сейчас авто-группа: %1$s</string>
     <string name="quick_action_fastest_node">Лучший узел: %1$s · %2$d мс</string>
     <string name="quick_action_no_node_alive">Ни один узел не ответил</string>
@@ -707,6 +716,8 @@
     <string name="settings_network_settings_summary">Порты прокси, доступ в локальную сеть, переопределение DNS</string>
     <string name="settings_speedtest_timeout">Таймаут проверки задержки</string>
     <string name="settings_speedtest_timeout_value">%1$d с</string>
+    <string name="settings_streaming_detect">Проверка доступа к стримингам</string>
+    <string name="settings_streaming_detect_summary">Опрос публичных стриминговых endpoints для текущего выхода; выключено по умолчанию</string>
     <string name="settings_speedtest_url">Адрес проверки задержки</string>
     <string name="settings_speedtest_url_follow">Следовать подписке (gstatic 204)</string>
     <string name="subscription_order_summary">Порядок также определяет, какой профиль выберет авто-переключение при сбое</string>
