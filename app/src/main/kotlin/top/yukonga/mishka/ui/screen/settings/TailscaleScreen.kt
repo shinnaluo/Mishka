@@ -70,6 +70,7 @@ import top.yukonga.mishka.ui.platform.setPlainText
 import top.yukonga.mishka.ui.theme.RunState
 import top.yukonga.mishka.ui.theme.StatusColors
 import top.yukonga.mishka.ui.util.horizontalCutoutPadding
+import top.yukonga.mishka.util.formatExpireAsLocal
 import top.yukonga.mishka.viewmodel.TailscaleSetting
 import top.yukonga.mishka.viewmodel.TailscaleSettingsViewModel
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -582,7 +583,10 @@ private fun TailscaleDeviceDialog(
         }
         val hasAddress = device.address.isNotEmpty()
         val hasDnsName = device.dnsName.isNotEmpty()
-        if (hasAddress || hasDnsName) {
+        val hasOwner = device.owner.isNotBlank()
+        val hasTags = !device.tags.isNullOrEmpty()
+        val hasLastSeen = device.lastSeen > 0
+        if (hasAddress || hasDnsName || hasOwner || hasTags || hasLastSeen) {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 if (hasAddress) {
                     BasicComponent(
@@ -598,6 +602,24 @@ private fun TailscaleDeviceDialog(
                         summary = device.dnsName,
                         onClick = { scope.launch { clipboard.setPlainText(device.dnsName) } },
                         endActions = { Text(stringResource(R.string.common_copy)) },
+                    )
+                }
+                if (hasOwner) {
+                    BasicComponent(
+                        title = stringResource(R.string.tailscale_device_owner),
+                        summary = device.owner,
+                    )
+                }
+                if (hasTags) {
+                    BasicComponent(
+                        title = stringResource(R.string.tailscale_device_tags),
+                        summary = device.tags!!.joinToString(", "),
+                    )
+                }
+                if (hasLastSeen) {
+                    BasicComponent(
+                        title = stringResource(R.string.tailscale_device_last_seen),
+                        summary = formatExpireAsLocal(device.lastSeen),
                     )
                 }
             }

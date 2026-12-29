@@ -37,6 +37,9 @@ internal data class TailscaleDevice(
     val dnsName: String,
     val os: String,
     val online: Boolean?,
+    val owner: String = "",
+    val lastSeen: Long = 0,
+    val tags: List<String>? = null,
 )
 
 @Serializable

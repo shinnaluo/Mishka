@@ -22,12 +22,15 @@ import (
 )
 
 type tailscaleDevice struct {
-	ID      string     `json:"id"`
-	Name    string     `json:"name"`
-	Address netip.Addr `json:"address"`
-	DNSName string     `json:"dnsName"`
-	OS      string     `json:"os"`
-	Online  *bool      `json:"online"`
+	ID       string     `json:"id"`
+	Name     string     `json:"name"`
+	Address  netip.Addr `json:"address"`
+	DNSName  string     `json:"dnsName"`
+	OS       string     `json:"os"`
+	Online   *bool      `json:"online"`
+	Owner    string     `json:"owner"`
+	LastSeen int64      `json:"lastSeen"`
+	Tags     []string   `json:"tags"`
 }
 
 type tailscaleSnapshot struct {
@@ -41,7 +44,8 @@ type tailscaleDevices struct {
 	generation  uint64
 	self        tailcfg.NodeID
 	selfAddress netip.Addr
-	peers       map[tailcfg.NodeID]tailscaleDevice // nil 表示尚未收到完整列表
+	peers       map[tailcfg.NodeID]tailscaleDevice         // nil 表示尚未收到完整列表
+	profiles    map[tailcfg.UserID]tailcfg.UserProfileView // 所有者资料，增量 Notify 沿用缓存
 }
 
 func (t *tailscaleSession) observe(ctx context.Context) {
@@ -155,13 +159,14 @@ func (d *tailscaleDevices) update(client *local.Client, reset bool, n ipn.Notify
 	}
 	d.client = client
 	if reset {
-		d.peers, d.self, d.selfAddress = nil, 0, netip.Addr{}
+		d.peers, d.self, d.selfAddress, d.profiles = nil, 0, netip.Addr{}, nil
 	}
 	var changed bool
 	switch {
 	case n.NetMap != nil && n.NetMap.SelfNode.Valid():
 		d.self = n.NetMap.SelfNode.ID()
 		d.selfAddress = tailscaleDeviceAddress(n.NetMap.SelfNode)
+		d.profiles = n.NetMap.UserProfiles
 		d.peers = make(map[tailcfg.NodeID]tailscaleDevice, len(n.NetMap.Peers))
 		for _, node := range n.NetMap.Peers {
 			d.put(node)
@@ -171,12 +176,14 @@ func (d *tailscaleDevices) update(client *local.Client, reset bool, n ipn.Notify
 		// 当前 IPN 生产者在安装完整 netmap 时同时发送 SelfChange 和全量 PeersChanged。
 		d.self = n.SelfChange.ID
 		d.selfAddress = tailscaleDeviceAddress(n.SelfChange.View())
+		d.profiles = mergeProfiles(d.profiles, n.UserProfiles)
 		d.peers = make(map[tailcfg.NodeID]tailscaleDevice, len(n.PeersChanged))
 		for _, node := range n.PeersChanged {
 			d.put(node.View())
 		}
 		changed = true
 	case d.peers != nil:
+		d.profiles = mergeProfiles(d.profiles, n.UserProfiles)
 		for _, id := range n.PeersRemoved {
 			if _, ok := d.peers[id]; ok {
 				delete(d.peers, id)
@@ -247,12 +254,54 @@ func (d *tailscaleDevices) put(node tailcfg.NodeView) bool {
 			device.Online = &deviceOnline
 		}
 	}
+	// 所有者显示名：优先 DisplayName，回退 LoginName；资料缺失则留空。
+	if prof, ok := d.profiles[node.User()]; ok && prof.Valid() {
+		device.Owner = prof.DisplayName()
+		if device.Owner == "" {
+			device.Owner = prof.LoginName()
+		}
+	}
+	if seen, ok := node.LastSeen().GetOk(); ok && !seen.IsZero() {
+		device.LastSeen = seen.Unix()
+	}
+	if tags := node.Tags(); !tags.IsNil() {
+		for _, tag := range tags.All() {
+			device.Tags = append(device.Tags, tag)
+		}
+	}
 	id := node.ID()
-	if device == d.peers[id] {
+	if deviceEqual(device, d.peers[id]) {
 		return false
 	}
 	d.peers[id] = device
 	return true
+}
+
+// mergeProfiles 合并两份所有者资料，extra 中的同名项覆盖 base；两者皆空时返回 nil。
+func mergeProfiles(base, extra map[tailcfg.UserID]tailcfg.UserProfileView) map[tailcfg.UserID]tailcfg.UserProfileView {
+	if len(extra) == 0 {
+		return base
+	}
+	merged := make(map[tailcfg.UserID]tailcfg.UserProfileView, len(base)+len(extra))
+	for id, prof := range base {
+		merged[id] = prof
+	}
+	for id, prof := range extra {
+		merged[id] = prof
+	}
+	return merged
+}
+
+// deviceEqual 逐字段比较两个设备；切片字段用 slices.Equal，避免结构体含切片无法直接 == 比较。
+func deviceEqual(a, b tailscaleDevice) bool {
+	if a.ID != b.ID || a.Name != b.Name || a.Address != b.Address || a.DNSName != b.DNSName ||
+		a.OS != b.OS || a.Owner != b.Owner || a.LastSeen != b.LastSeen || !slices.Equal(a.Tags, b.Tags) {
+		return false
+	}
+	if a.Online == nil {
+		return b.Online == nil
+	}
+	return b.Online != nil && *a.Online == *b.Online
 }
 
 func tailscaleDeviceID(node tailcfg.NodeView) string {

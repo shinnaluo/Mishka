@@ -609,6 +609,9 @@
     <string name="tailscale_device_summary">%1$s · %2$s</string>
     <string name="tailscale_device_address">IP-адрес Tailscale</string>
     <string name="tailscale_device_dns">Имя MagicDNS</string>
+    <string name="tailscale_device_owner">Владелец</string>
+    <string name="tailscale_device_tags">Теги</string>
+    <string name="tailscale_device_last_seen">Был(а) в сети</string>
     <string name="tailscale_configured_subnets">Настроенные подсети</string>
     <string name="tailscale_ipv6_subnets_inactive">Подсети IPv6 неактивны в текущем сеансе VPN</string>
     <string name="tailscale_probe">Проверить связь</string>

@@ -344,6 +344,9 @@
     <string name="tailscale_device_summary">%1$s · %2$s</string>
     <string name="tailscale_device_address">Tailscale IP</string>
     <string name="tailscale_device_dns">MagicDNS 名称</string>
+    <string name="tailscale_device_owner">所有者</string>
+    <string name="tailscale_device_tags">标签</string>
+    <string name="tailscale_device_last_seen">最后在线</string>
     <string name="tailscale_configured_subnets">已配置的子网</string>
     <string name="tailscale_ipv6_subnets_inactive">当前 VPN 会话未启用的 IPv6 子网</string>
     <string name="tailscale_probe">测试连通性</string>

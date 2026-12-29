@@ -37,7 +37,7 @@ func TestTailscaleDeviceSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = `{"selfAddress":"100.64.0.1","devices":[{"id":"online","name":"设备🖥","address":"100.64.0.2","dnsName":"online.tailnet.ts.net","os":"android","online":true},{"id":"9007199254740993","name":"unknown","address":"fd7a:115c:a1e0::3","dnsName":"unknown.tailnet.ts.net","os":"","online":null},{"id":"offline","name":"A","address":"","dnsName":"","os":"","online":false}]}`
+	const want = `{"selfAddress":"100.64.0.1","devices":[{"id":"online","name":"设备🖥","address":"100.64.0.2","dnsName":"online.tailnet.ts.net","os":"android","online":true,"owner":"","lastSeen":0,"tags":null},{"id":"9007199254740993","name":"unknown","address":"fd7a:115c:a1e0::3","dnsName":"unknown.tailnet.ts.net","os":"","online":null,"owner":"","lastSeen":0,"tags":null},{"id":"offline","name":"A","address":"","dnsName":"","os":"","online":false,"owner":"","lastSeen":0,"tags":null}]}`
 	if string(payload) != want {
 		t.Fatalf("snapshot = %s, want %s", payload, want)
 	}
