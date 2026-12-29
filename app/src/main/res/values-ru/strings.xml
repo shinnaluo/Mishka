@@ -218,6 +218,9 @@
     <string name="subscription_expire">Истекает: %1$s</string>
     <string name="subscription_delete_title">Удаление подписки</string>
     <string name="subscription_delete_summary">Удалить «%1$s»? Это приведет к удалению файлов конфигурации и истории выбора узлов.</string>
+    <string name="subscription_copy_link">Скопировать ссылку</string>
+    <string name="subscription_share_link">Поделиться ссылкой</string>
+    <string name="subscription_link_copied">Ссылка скопирована</string>
 
     <!-- Subscription Create/Edit -->
     <string name="subscription_create">Создать конфигурацию</string>

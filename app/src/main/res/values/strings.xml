@@ -218,6 +218,9 @@
     <string name="subscription_expire">Expires %1$s</string>
     <string name="subscription_delete_title">Delete subscription</string>
     <string name="subscription_delete_summary">Delete \"%1$s\"? This will remove the config files and selection history.</string>
+    <string name="subscription_copy_link">Copy link</string>
+    <string name="subscription_share_link">Share link</string>
+    <string name="subscription_link_copied">Link copied</string>
 
     <!-- Subscription Create/Edit -->
     <string name="subscription_create">Create Config</string>

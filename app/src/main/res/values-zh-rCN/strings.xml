@@ -217,6 +217,9 @@
     <string name="subscription_expire">到期时间 %1$s</string>
     <string name="subscription_delete_title">删除订阅</string>
     <string name="subscription_delete_summary">确定要删除「%1$s」吗？将会移除配置文件以及节点选择记录。</string>
+    <string name="subscription_copy_link">复制链接</string>
+    <string name="subscription_share_link">分享链接</string>
+    <string name="subscription_link_copied">链接已复制</string>
 
     <!-- Subscription Create/Edit -->
     <string name="subscription_create">创建配置</string>

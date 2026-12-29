@@ -217,6 +217,9 @@
     <string name="subscription_expire">到期時間 %1$s</string>
     <string name="subscription_delete_title">刪除訂閱</string>
     <string name="subscription_delete_summary">確定要刪除「%1$s」嗎？將會移除設定檔與節點選擇記錄。</string>
+    <string name="subscription_copy_link">複製連結</string>
+    <string name="subscription_share_link">分享連結</string>
+    <string name="subscription_link_copied">連結已複製</string>
 
     <!-- Subscription Create/Edit -->
     <string name="subscription_create">建立設定檔</string>
