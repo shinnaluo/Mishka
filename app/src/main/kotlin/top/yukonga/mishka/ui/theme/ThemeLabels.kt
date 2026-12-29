@@ -7,18 +7,6 @@ import top.yukonga.miuix.kmp.utils.PagerInterceptionMode
 
 // 主题枚举 → 用户可见名称的唯一映射，避免多处 when 漂移
 
-/** colorMode 的取值，顺序即选项列表顺序：0 跟随系统 / 1 浅色 / 2 深色 */
-val ThemeColorModes = listOf(0, 1, 2)
-
-@Composable
-fun themeColorModeLabel(colorMode: Int): String = stringResource(
-    when (colorMode) {
-        1 -> R.string.settings_theme_light
-        2 -> R.string.settings_theme_dark
-        else -> R.string.settings_theme_system
-    },
-)
-
 @Composable
 fun ThemeAccentColor.label(): String = stringResource(
     when (this) {
