@@ -108,6 +108,11 @@ internal fun TailscaleScreen(
     val vpnStatus by viewModel.vpnStatus.collectAsStateWithLifecycle()
     val hasSavedIdentity by viewModel.hasSavedIdentity.collectAsStateWithLifecycle()
     val signingOut by viewModel.signingOut.collectAsStateWithLifecycle()
+    val deviceDelays by viewModel.deviceDelays.collectAsStateWithLifecycle()
+    LaunchedEffect(viewModel, session.phase, session.generation) {
+        val list = session.devices ?: return@LaunchedEffect
+        viewModel.probeAllDevices(list)
+    }
     LaunchedEffect(viewModel, session.phase, signingOut) { viewModel.refreshSavedIdentity() }
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
@@ -157,6 +162,7 @@ internal fun TailscaleScreen(
                 viewModel.session.value.contains(device, generation)
         },
         onProbe = viewModel::probeDevice,
+        delayFor = { deviceDelays[it] },
     )
 }
 
@@ -176,6 +182,7 @@ private fun TailscaleContent(
     onOpenLogin: (String) -> Boolean,
     isDeviceCurrent: (TailscaleDevice, Long) -> Boolean,
     onProbe: suspend (TailscaleDevice, () -> Boolean) -> Long?,
+    delayFor: (String) -> Long?,
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberBlurBackdrop()
@@ -261,7 +268,11 @@ private fun TailscaleContent(
                         }
                         groupedCardItems("devices", orderedDevices?.map { device ->
                             CardItem(device.id) {
-                                TailscaleDeviceRow(device, isExitNode = exitNodeMatch(device)) {
+                                TailscaleDeviceRow(
+                                    device = device,
+                                    isExitNode = exitNodeMatch(device),
+                                    delayMillis = delayFor(device.id),
+                                ) {
                                     deviceDialog?.dismiss()
                                     deviceDialog = DeviceDialogState(device, session.generation)
                                 }
@@ -461,7 +472,12 @@ private fun TailscaleConnectionCard(
 }
 
 @Composable
-private fun TailscaleDeviceRow(device: TailscaleDevice, isExitNode: Boolean, onClick: () -> Unit) {
+private fun TailscaleDeviceRow(
+    device: TailscaleDevice,
+    isExitNode: Boolean,
+    delayMillis: Long? = null,
+    onClick: () -> Unit,
+) {
     val colors = MiuixTheme.colorScheme
     val label = when (device.online) {
         true -> R.string.tailscale_device_online
@@ -492,6 +508,13 @@ private fun TailscaleDeviceRow(device: TailscaleDevice, isExitNode: Boolean, onC
                         modifier = Modifier
                             .squircleBackground(colors.primary, 6.dp)
                             .padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+                if (delayMillis != null && delayMillis >= 0) {
+                    Text(
+                        text = stringResource(R.string.tailscale_device_delay, delayMillis),
+                        style = MiuixTheme.textStyles.body2,
+                        color = colors.onSurfaceVariantSummary,
                     )
                 }
                 Text(

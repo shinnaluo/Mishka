@@ -50,6 +50,25 @@ class TailscaleSettingsViewModel(
     internal suspend fun probeDevice(device: TailscaleDevice, isCurrent: () -> Boolean): Long? =
         EmbeddedVpnNative.probeTailscaleDevice(device.id, device.address, isCurrent)
 
+    // 设备列表行内延迟缓存：键是设备 id；null 表示探测过但不可达
+    private val _deviceDelays = MutableStateFlow<Map<String, Long?>>(emptyMap())
+    internal val deviceDelays = _deviceDelays.asStateFlow()
+    private var probeAllJob: kotlinx.coroutines.Job? = null
+
+    /** 对当前在线设备串行探测一次，结果写入行内延迟缓存；native 侧已有互斥锁。 */
+    internal fun probeAllDevices(devices: List<TailscaleDevice>) {
+        probeAllJob?.cancel()
+        probeAllJob = viewModelScope.launch {
+            val result = mutableMapOf<String, Long?>()
+            for (device in devices) {
+                if (device.address.isEmpty()) continue
+                val delay = probeDevice(device) { true }
+                result[device.id] = delay
+            }
+            _deviceDelays.value = result
+        }
+    }
+
     internal fun reload() {
         _state.value = readSettings()
         _featureEnabled.value = serviceController.isTailscaleFeatureEnabled()

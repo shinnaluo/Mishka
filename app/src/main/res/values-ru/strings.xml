@@ -615,6 +615,7 @@
     <string name="tailscale_devices_loading">Загрузка устройств…</string>
     <string name="tailscale_devices_empty">В этой сети tailnet нет других видимых устройств.</string>
     <string name="tailscale_device_online">В сети</string>
+    <string name="tailscale_device_delay">%1$d мс</string>
     <string name="tailscale_exit_node_badge">Выходной узел</string>
     <string name="tailscale_device_offline">Не в сети</string>
     <string name="tailscale_device_unknown">Неизвестно</string>

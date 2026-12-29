@@ -345,6 +345,7 @@
     <string name="tailscale_devices_loading">Loading devices…</string>
     <string name="tailscale_devices_empty">No other devices are visible on this tailnet.</string>
     <string name="tailscale_device_online">Online</string>
+    <string name="tailscale_device_delay">%1$d ms</string>
     <string name="tailscale_exit_node_badge">Exit Node</string>
     <string name="tailscale_device_offline">Offline</string>
     <string name="tailscale_device_unknown">Unknown</string>
