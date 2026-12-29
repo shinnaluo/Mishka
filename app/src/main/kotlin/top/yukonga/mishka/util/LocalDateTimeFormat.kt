@@ -48,6 +48,18 @@ fun formatEpochMillisAsLocal(timestamp: Long): String {
         .formatLong()
 }
 
+/**
+ * 格式化订阅到期时间。subscription-userinfo 的 expire 标准为 Unix 秒，
+ * 这里用阈值兼容：不足 10 位（< 10_000_000_000，约 2286 年的秒级戳）按秒乘 1000，
+ * 否则按毫秒直接处理，避免上层单位口径不一致时显示成 1970 年。
+ */
+fun formatExpireAsLocal(timestamp: Long): String {
+    val millis = if (timestamp < 10_000_000_000L) timestamp * 1000 else timestamp
+    return Instant.fromEpochMilliseconds(millis)
+        .toLocalDateTime(TimeZoneContext.System.currentTimeZone())
+        .formatLong()
+}
+
 private fun LocalDateTime.formatShort(): String = buildString {
     append(month.number.toString().padStart(2, '0'))
     append('-')

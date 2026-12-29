@@ -49,6 +49,7 @@ import top.yukonga.mishka.ui.theme.StatusColors
 import top.yukonga.mishka.ui.util.horizontalCutoutPadding
 import top.yukonga.mishka.util.FormatUtils
 import top.yukonga.mishka.util.formatEpochMillisAsLocal
+import top.yukonga.mishka.util.formatExpireAsLocal
 import top.yukonga.mishka.viewmodel.ProfileOperation
 import top.yukonga.mishka.viewmodel.SubscriptionUiState
 import top.yukonga.mishka.viewmodel.SubscriptionViewModel
@@ -427,6 +428,18 @@ private fun SubscriptionItem(
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 }
+
+                if (subscription.expire > 0) {
+                    // 到期时间标准为 Unix 秒，阈值换算与 formatExpireAsLocal 保持一致
+                    val expireMillis = if (subscription.expire < 10_000_000_000L) subscription.expire * 1000 else subscription.expire
+                    val expired = expireMillis < System.currentTimeMillis()
+                    Text(
+                        text = stringResource(R.string.subscription_expire, formatExpireAsLocal(subscription.expire)),
+                        modifier = Modifier.padding(top = 2.dp),
+                        fontSize = 12.sp,
+                        color = if (expired) StatusColors.danger else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
             }
 
 
@@ -514,6 +527,7 @@ private fun sampleSubscriptionUiState(): SubscriptionUiState = SubscriptionUiSta
             upload = 31L * 1024 * 1024 * 1024,
             download = 120L * 1024 * 1024 * 1024,
             total = 1000L * 1024 * 1024 * 1024,
+            expire = 1792661580L,
             updatedAt = 1792575180000L,
             isActive = true,
             imported = true,
@@ -526,6 +540,7 @@ private fun sampleSubscriptionUiState(): SubscriptionUiState = SubscriptionUiSta
             upload = 5L * 1024 * 1024 * 1024,
             download = 25L * 1024 * 1024 * 1024,
             total = 200L * 1024 * 1024 * 1024,
+            expire = 1792315180L,
             updatedAt = 1792488780000L,
             isActive = false,
             imported = true,

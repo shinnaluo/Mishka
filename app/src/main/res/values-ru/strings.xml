@@ -213,6 +213,7 @@
     <string name="subscription_used_traffic">Использовано %1$s / %2$s</string>
     <string name="subscription_no_traffic">Нет данных о трафике</string>
     <string name="subscription_updated_at">Обновлено: %1$s</string>
+    <string name="subscription_expire">Истекает: %1$s</string>
     <string name="subscription_delete_title">Удаление подписки</string>
     <string name="subscription_delete_summary">Удалить «%1$s»? Это приведет к удалению файлов конфигурации и истории выбора узлов.</string>
 

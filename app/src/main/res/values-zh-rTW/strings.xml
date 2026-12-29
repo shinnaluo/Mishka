@@ -212,6 +212,7 @@
     <string name="subscription_used_traffic">已用 %1$s / %2$s</string>
     <string name="subscription_no_traffic">未取得流量資訊</string>
     <string name="subscription_updated_at">更新於 %1$s</string>
+    <string name="subscription_expire">到期時間 %1$s</string>
     <string name="subscription_delete_title">刪除訂閱</string>
     <string name="subscription_delete_summary">確定要刪除「%1$s」嗎？將會移除設定檔與節點選擇記錄。</string>
 
