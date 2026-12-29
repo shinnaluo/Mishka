@@ -458,6 +458,8 @@ class BackupManager(
             StorageKeys.EXTERNAL_CONTROL_ALLOWED, StorageKeys.APP_FUNCTIONS_ENABLED,
             StorageKeys.APP_PROXY_MODE,
             StorageKeys.PROXY_NODE_SORT_OPTION, StorageKeys.PROXY_GROUP_SHOW_ICONS, StorageKeys.PROXY_NODE_SINGLE_COLUMN,
+            // 隐藏不可用节点同为代理显示偏好，换机恢复后不能退回默认展示失败节点
+            StorageKeys.PROXY_HIDE_UNREACHABLE,
             StorageKeys.DARK_MODE, StorageKeys.THEME_PURE_BLACK, StorageKeys.THEME_MONET, StorageKeys.THEME_PALETTE_STYLE,
             StorageKeys.THEME_COLOR_SPEC, StorageKeys.THEME_ACCENT_COLOR, StorageKeys.THEME_BLUR, StorageKeys.THEME_BLUR_STYLE,
             StorageKeys.THEME_FLOATING_BOTTOM_BAR_STYLE, StorageKeys.THEME_PAGER_GESTURE_MODE,
