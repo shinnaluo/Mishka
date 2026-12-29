@@ -571,7 +571,7 @@ class ProxyViewModel(
     fun testNodeTcpDelay(groupName: String, nodeName: String) {
         if (nodeName in _uiState.value.testingTcpNodes) return
         val manager = fileManager ?: return
-        val uuid = getActiveUuid() ?: return
+        val activeUuid = getActiveUuid() ?: return
         groupOf(groupName) ?: return
 
         _uiState.value = _uiState.value.copy(
@@ -580,12 +580,15 @@ class ProxyViewModel(
         val timeout = speedTestTimeoutMs()
         viewModelScope.launch {
             try {
-                val endpoint = withContext(Dispatchers.IO) { loadEndpoints(manager, uuid)[nodeName] }
+                val endpoint = withContext(Dispatchers.IO) { loadEndpoints(manager, activeUuid)[nodeName] }
+                // 代际校验：握手期间换了订阅，旧结果不能写进新订阅的延迟表与快照
+                if (getActiveUuid() != activeUuid) return@launch
                 if (endpoint == null) {
                     Log.w(TAG, "No endpoint for node, skip tcp delay")
                     return@launch
                 }
                 val delay = TcpDelayProbe.handshake(endpoint.host, endpoint.port, timeout)
+                if (getActiveUuid() != activeUuid) return@launch
                 _uiState.value = _uiState.value.copy(
                     tcpDelays = (_uiState.value.tcpDelays + (nodeName to delay)).toPersistentMap(),
                 )
@@ -595,9 +598,12 @@ class ProxyViewModel(
             } catch (e: Exception) {
                 Log.w(TAG, "Node tcp delay failed", e)
             } finally {
-                _uiState.value = _uiState.value.copy(
-                    testingTcpNodes = (_uiState.value.testingTcpNodes - nodeName).toPersistentSet(),
-                )
+                // 仅同代际清理转圈标记，避免旧协程清空新订阅的状态
+                if (getActiveUuid() == activeUuid) {
+                    _uiState.value = _uiState.value.copy(
+                        testingTcpNodes = (_uiState.value.testingTcpNodes - nodeName).toPersistentSet(),
+                    )
+                }
             }
         }
     }
