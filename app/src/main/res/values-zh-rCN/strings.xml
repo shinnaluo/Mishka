@@ -621,6 +621,9 @@
     <string name="backup_failed">操作失败: %1$s</string>
     <string name="backup_restore_confirm_title">恢复备份</string>
     <string name="backup_restore_confirm_summary">将覆盖本地订阅与设置，此操作不可撤销。</string>
+    <string name="backup_summary_version">备份版本 %1$d</string>
+    <string name="backup_summary_created">创建于 %1$s</string>
+    <string name="backup_summary_profiles">订阅数量：%1$d</string>
     <string name="backup_restore_done_title">恢复完成</string>
     <string name="backup_restore_done_summary">需要重启应用以加载恢复后的数据。</string>
     <string name="backup_restart_now">立即重启</string>

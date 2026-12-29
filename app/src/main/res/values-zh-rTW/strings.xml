@@ -621,6 +621,9 @@
     <string name="backup_failed">操作失敗: %1$s</string>
     <string name="backup_restore_confirm_title">還原備份</string>
     <string name="backup_restore_confirm_summary">將覆蓋本機訂閱與設定，此操作無法復原。</string>
+    <string name="backup_summary_version">備份版本 %1$d</string>
+    <string name="backup_summary_created">建立於 %1$s</string>
+    <string name="backup_summary_profiles">訂閱數量：%1$d</string>
     <string name="backup_restore_done_title">還原完成</string>
     <string name="backup_restore_done_summary">需要重新啟動應用程式以載入還原後的資料。</string>
     <string name="backup_restart_now">立即重新啟動</string>

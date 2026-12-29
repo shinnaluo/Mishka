@@ -178,6 +178,16 @@ class BackupManager(
         input.use { restoreBackup(it) }
     }
 
+    /**
+     * 只读解析备份归档里的 backup.json：不落 staging、不解压任何文件，
+     * 供恢复前在确认对话框展示摘要（版本、创建时间、订阅数量）。
+     */
+    suspend fun readSnapshot(uri: Uri): BackupSnapshot = withContext(Dispatchers.IO) {
+        val input = context.contentResolver.openInputStream(uri)
+            ?: throw BackupException("Cannot open $uri for reading")
+        input.use { readSnapshotPayload(it) }
+    }
+
     /** 从普通文件恢复（WebDAV 下载的中转）。 */
     suspend fun restoreBackupFrom(file: File) = withContext(Dispatchers.IO) {
         file.inputStream().use { restoreBackup(it) }
@@ -322,6 +332,21 @@ class BackupManager(
          * 单遍读归档：文件条目落进 staging，backup.json 留在内存（KB 级）并在读完后校验。
          * 任何一步失败都只留下一个待删的 staging，正式目录未被触碰。
          */
+        @OptIn(ExperimentalSerializationApi::class)
+        internal fun readSnapshotPayload(input: InputStream): BackupSnapshot {
+            var snapshot: BackupSnapshot? = null
+            ZipInputStream(input.buffered()).use { zis ->
+                while (true) {
+                    val entry = zis.nextEntry ?: break
+                    if (entry.name == ENTRY_SNAPSHOT) {
+                        snapshot = json.decodeFromStream<BackupSnapshot>(zis)
+                        break
+                    }
+                }
+            }
+            return snapshot ?: throw BackupException("Missing $ENTRY_SNAPSHOT")
+        }
+
         @OptIn(ExperimentalSerializationApi::class)
         internal fun extractToStaging(input: InputStream, staging: File): BackupSnapshot {
             var snapshot: BackupSnapshot? = null

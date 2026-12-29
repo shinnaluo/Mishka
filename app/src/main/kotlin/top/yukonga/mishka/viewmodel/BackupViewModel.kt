@@ -27,6 +27,15 @@ import kotlin.coroutines.resume
 data class BackupUiState(
     val isBusy: Boolean = false,
     val restoreCompleted: Boolean = false,
+    val restoreSummary: RestoreSummary? = null,
+)
+
+/** 恢复前只读预览到的备份摘要，来自备份归档内的 backup.json。 */
+@Immutable
+data class RestoreSummary(
+    val backupVersion: Int,
+    val createdAt: Long,
+    val subscriptionCount: Int,
 )
 
 class BackupViewModel(
@@ -37,6 +46,9 @@ class BackupViewModel(
 
     private val _uiState = MutableStateFlow(BackupUiState())
     val uiState: StateFlow<BackupUiState> = _uiState.asStateFlow()
+
+    // 本地文件预览成功后暂存待恢复的 SAF 文档 URI，确认对话框点「确认」时再落地
+    private var pendingRestoreUri: Uri? = null
 
     private fun client(): WebDavClient? {
         val url = storage.getString(StorageKeys.WEBDAV_URL, "").trim()
@@ -91,11 +103,35 @@ class BackupViewModel(
         showToast(context.getString(R.string.backup_export_done))
     }
 
-    /** 本地导入：SAF 选中的 zip 文档。前置校验与 WebDAV 恢复一致。 */
-    fun restoreFromDocument(uri: Uri) = runBusy {
+    /** 本地恢复前预览：只读解析 backup.json 得到摘要，暂存 URI 等待确认。 */
+    fun previewRestoreDocument(uri: Uri) = runBusy {
+        if (!ensureProxyStopped()) return@runBusy
+        val snapshot = backupManager.readSnapshot(uri)
+        pendingRestoreUri = uri
+        _uiState.update {
+            it.copy(
+                restoreSummary = RestoreSummary(
+                    backupVersion = snapshot.version,
+                    createdAt = snapshot.createdAt,
+                    subscriptionCount = snapshot.imported.size + snapshot.pending.size,
+                ),
+            )
+        }
+    }
+
+    /** 确认落地待恢复的本地文档（预览流程的第二步）。 */
+    fun confirmPendingRestore() = runBusy {
+        val uri = pendingRestoreUri ?: return@runBusy
         if (!ensureProxyStopped()) return@runBusy
         backupManager.importFrom(uri)
+        pendingRestoreUri = null
         completeRestore()
+    }
+
+    /** 丢弃预览摘要与待恢复 URI（确认框取消或关闭时调用）。 */
+    fun clearRestoreSummary() {
+        pendingRestoreUri = null
+        _uiState.update { it.copy(restoreSummary = null) }
     }
 
     private fun completeRestore() {

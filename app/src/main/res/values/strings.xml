@@ -625,6 +625,9 @@
     <string name="backup_failed">Operation failed: %1$s</string>
     <string name="backup_restore_confirm_title">Restore backup</string>
     <string name="backup_restore_confirm_summary">Local profiles and settings will be overwritten. This cannot be undone.</string>
+    <string name="backup_summary_version">Backup version %1$d</string>
+    <string name="backup_summary_created">Created at %1$s</string>
+    <string name="backup_summary_profiles">Subscriptions: %1$d</string>
     <string name="backup_restore_done_title">Restore completed</string>
     <string name="backup_restore_done_summary">The app needs to restart to load the restored data.</string>
     <string name="backup_restart_now">Restart now</string>

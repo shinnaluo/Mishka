@@ -27,6 +27,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.drop
 import top.yukonga.mishka.R
@@ -51,6 +52,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
@@ -156,10 +158,8 @@ fun BackupRestoreScreen(
                 },
                 onRestore = {
                     showLocalDialog = false
-                    pendingRestoreAction = {
-                        filePicker.pickZipDocument { uri ->
-                            if (uri != null) viewModel.restoreFromDocument(uri)
-                        }
+                    filePicker.pickZipDocument { uri ->
+                        if (uri != null) viewModel.previewRestoreDocument(uri)
                     }
                 },
             )
@@ -178,13 +178,41 @@ fun BackupRestoreScreen(
             },
         )
 
+        val restoreSummary = uiState.restoreSummary
         GlassDialog(
-            show = pendingRestoreAction != null,
+            show = pendingRestoreAction != null || restoreSummary != null,
             backdrop = LocalPageBackdrop.current,
             title = stringResource(R.string.backup_restore_confirm_title),
             summary = stringResource(R.string.backup_restore_confirm_summary),
-            onDismissRequest = { pendingRestoreAction = null },
+            onDismissRequest = {
+                pendingRestoreAction = null
+                viewModel.clearRestoreSummary()
+            },
         ) {
+            if (restoreSummary != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.backup_summary_version, restoreSummary.backupVersion),
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    Text(
+                        text = stringResource(R.string.backup_summary_created, formatSummaryDate(restoreSummary.createdAt)),
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    Text(
+                        text = stringResource(R.string.backup_summary_profiles, restoreSummary.subscriptionCount),
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -192,16 +220,23 @@ fun BackupRestoreScreen(
                 GlassDialogTextButton(
                     text = stringResource(R.string.common_cancel),
                     modifier = Modifier.weight(1f),
-                    onClick = { pendingRestoreAction = null },
+                    onClick = {
+                        pendingRestoreAction = null
+                        viewModel.clearRestoreSummary()
+                    },
                 )
                 GlassDialogTextButton(
                     text = stringResource(R.string.common_confirm),
                     modifier = Modifier.weight(1f),
                     role = GlassDialogButtonRole.Primary,
                     onClick = {
-                        val action = pendingRestoreAction
-                        pendingRestoreAction = null
-                        action?.invoke()
+                        if (restoreSummary != null) {
+                            viewModel.confirmPendingRestore()
+                        } else {
+                            val action = pendingRestoreAction
+                            pendingRestoreAction = null
+                            action?.invoke()
+                        }
                     },
                 )
             }
@@ -401,4 +436,9 @@ private fun defaultBackupFileName(): String {
     val ts = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
         .format(Date())
     return "mishka-backup-$ts.zip"
+}
+
+/** 恢复前摘要里的备份创建时间，按本地时区格式化为 yyyy-MM-dd HH:mm。 */
+private fun formatSummaryDate(epochMillis: Long): String {
+    return SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(epochMillis))
 }
