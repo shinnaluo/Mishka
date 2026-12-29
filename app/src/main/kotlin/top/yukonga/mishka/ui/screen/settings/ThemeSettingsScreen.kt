@@ -68,6 +68,7 @@ import top.yukonga.mishka.ui.theme.LocalAppDarkMode
 import top.yukonga.mishka.ui.theme.MaxDensityScale
 import top.yukonga.mishka.ui.theme.MinDensityScale
 import top.yukonga.mishka.ui.theme.ThemeAccentColor
+import top.yukonga.mishka.ui.theme.ThemeColorSpecs
 import top.yukonga.mishka.ui.theme.ThemeConfig
 import top.yukonga.mishka.ui.theme.ThemePaletteStyles
 import top.yukonga.mishka.ui.theme.TopBarBlurStyle
@@ -147,8 +148,11 @@ fun ThemeSettingsScreen(
     val isSystem = themeConfig.colorMode == 0
     val isDark = LocalAppDarkMode.current
     val paletteStyles = ThemePaletteStyles
-    val paletteItems = paletteStyles.map { style -> style.label() }
+    val paletteItems = paletteStyles.map { it.name }
     val selectedPaletteIndex = paletteStyles.indexOf(themeConfig.paletteStyle).coerceAtLeast(0)
+    val colorSpecs = ThemeColorSpecs
+    val colorSpecItems = colorSpecs.map { it.name }
+    val selectedColorSpecIndex = colorSpecs.indexOf(themeConfig.colorSpec).coerceAtLeast(0)
     val accentOptions = ThemeAccentColor.entries.toList()
     val accentItems = accentOptions.map { accent -> accent.label() }
     val selectedAccentIndex = accentOptions.indexOf(themeConfig.accentColor).coerceAtLeast(0)
@@ -257,6 +261,15 @@ fun ThemeSettingsScreen(
                                         selectedIndex = selectedPaletteIndex,
                                         onSelectedIndexChange = { index ->
                                             updateTheme(themeConfig.copy(paletteStyle = paletteStyles[index]))
+                                        },
+                                    )
+                                    GlassDropdownPreference(
+                                        title = stringResource(R.string.settings_theme_color_spec),
+                                        backdrop = LocalPageBackdrop.current,
+                                        items = colorSpecItems,
+                                        selectedIndex = selectedColorSpecIndex,
+                                        onSelectedIndexChange = { index ->
+                                            updateTheme(themeConfig.copy(colorSpec = colorSpecs[index]))
                                         },
                                     )
                                     GlassDropdownPreference(
