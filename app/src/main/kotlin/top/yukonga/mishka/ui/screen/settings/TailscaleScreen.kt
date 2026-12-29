@@ -189,7 +189,7 @@ private fun TailscaleContent(
     // 上次选中的退出节点置顶：按退出节点上报的 DNSName（去尾点）或 IP 匹配，其余保持原序
     val orderedDevices = remember(devices, exitStatus.node) {
         val pinned = exitStatus.node
-        if (devices == null || pinned.isBlank()) {
+        if (devices == null || pinned.isNullOrBlank()) {
             devices
         } else {
             val match: (TailscaleDevice) -> Boolean =
@@ -260,7 +260,7 @@ private fun TailscaleContent(
                                     deviceDialog = DeviceDialogState(device, session.generation)
                                 }
                             }
-                        })
+                        } ?: emptyList())
                     }
                 }
                 if (configuredSubnets.isNotEmpty()) {
