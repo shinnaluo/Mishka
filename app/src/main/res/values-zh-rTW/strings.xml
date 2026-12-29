@@ -426,6 +426,9 @@
     <string name="settings_restart_after_update_summary">更新目前訂閱後重新啟動代理使新設定生效</string>
     <string name="settings_auto_restart">開機後自動重啟</string>
     <string name="settings_auto_restart_summary">開機或應用程式更新後還原上次執行的代理</string>
+    <string name="settings_battery_optimization">電池最佳化與常駐</string>
+    <string name="settings_battery_optimization_allowed">已允許背景執行</string>
+    <string name="settings_battery_optimization_not_allowed">點擊前往系統設定，允許背景執行</string>
     <string name="settings_theme_title">外觀與主題</string>
     <string name="settings_theme_group_interface">介面與效果</string>
     <string name="settings_theme_group_navigation">導覽</string>

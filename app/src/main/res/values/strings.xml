@@ -430,6 +430,9 @@
     <string name="settings_restart_after_update_summary">Restart proxy after active profile updates</string>
     <string name="settings_auto_restart">Restart on Boot</string>
     <string name="settings_auto_restart_summary">Restore the proxy that was running before a reboot or app update</string>
+    <string name="settings_battery_optimization">Battery Optimization</string>
+    <string name="settings_battery_optimization_allowed">Allowed to run in the background</string>
+    <string name="settings_battery_optimization_not_allowed">Tap to allow background running in system settings</string>
     <string name="settings_theme_title">Appearance &amp; Theme</string>
     <string name="settings_theme_group_interface">Interface &amp; Effects</string>
     <string name="settings_theme_group_navigation">Navigation</string>

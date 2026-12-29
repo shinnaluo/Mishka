@@ -36,6 +36,7 @@ import top.yukonga.mishka.data.api.MihomoConnectionManager
 import top.yukonga.mishka.data.repository.ProfileProcessor
 import top.yukonga.mishka.data.repository.SubscriptionProxyResolver
 import top.yukonga.mishka.platform.AndroidWifiPolicy
+import top.yukonga.mishka.platform.BatteryOptimizationController
 import top.yukonga.mishka.platform.BootStartManager
 import top.yukonga.mishka.platform.FilePicker
 import top.yukonga.mishka.platform.PlatformStorage
@@ -250,6 +251,7 @@ class MainActivity : ComponentActivity() {
                 filePicker = filePicker,
                 storage = storage,
                 bootStartManager = get<BootStartManager>(),
+                batteryController = get<BatteryOptimizationController>(),
                 onScanQR = { callback ->
                     qrResultCallback = callback
                     scanQrLauncher.launch(scannerConfig)

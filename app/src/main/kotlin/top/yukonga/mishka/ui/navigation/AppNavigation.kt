@@ -71,6 +71,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import top.yukonga.mishka.DeepLinkImportRequest
 import top.yukonga.mishka.R
+import top.yukonga.mishka.platform.BatteryOptimizationController
 import top.yukonga.mishka.platform.BootStartManager
 import top.yukonga.mishka.platform.FilePicker
 import top.yukonga.mishka.platform.PlatformStorage
@@ -268,6 +269,7 @@ fun AppNavigation(
     filePicker: FilePicker? = null,
     storage: PlatformStorage? = null,
     bootStartManager: BootStartManager? = null,
+    batteryController: BatteryOptimizationController? = null,
     mihomoVersion: String = "",
     onScanQR: ((callback: (String?) -> Unit) -> Unit)? = null,
     wifiPolicyController: WifiPolicyController? = null,
@@ -600,6 +602,7 @@ fun AppNavigation(
                                         navigator,
                                         mainPagerState,
                                         bootStartManager,
+                                        batteryController,
                                         themeConfig,
                                         storage,
                                         onHideTaskCardChange,
@@ -754,6 +757,7 @@ private fun MainPage(
     navigator: Navigator,
     mainPagerState: MainPagerState,
     bootStartManager: BootStartManager? = null,
+    batteryController: BatteryOptimizationController? = null,
     themeConfig: ThemeConfig = ThemeConfig(),
     storage: PlatformStorage? = null,
     onHideTaskCardChange: ((Boolean) -> Unit)? = null,
@@ -893,6 +897,7 @@ private fun MainPage(
                                         onNavigateBackup = { navigateSettings(Route.BackupRestore) },
                                         onNavigateAbout = { navigateSettings(Route.About) },
                                         bootStartManager = bootStartManager,
+                                        batteryController = batteryController,
                                         storage = storage,
                                         onHideTaskCardChange = onHideTaskCardChange,
                                         allowLan = allowLan,
@@ -987,6 +992,7 @@ private fun MainPage(
                             onNavigateBackup = { navigateSettings(Route.BackupRestore) },
                             onNavigateAbout = { navigateSettings(Route.About) },
                             bootStartManager = bootStartManager,
+                            batteryController = batteryController,
                             storage = storage,
                             onHideTaskCardChange = onHideTaskCardChange,
                             allowLan = allowLan,

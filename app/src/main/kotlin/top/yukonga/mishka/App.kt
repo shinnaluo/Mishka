@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
+import top.yukonga.mishka.platform.BatteryOptimizationController
 import top.yukonga.mishka.platform.BootStartManager
 import top.yukonga.mishka.platform.FilePicker
 import top.yukonga.mishka.platform.PlatformStorage
@@ -61,6 +62,7 @@ fun App(
     filePicker: FilePicker? = null,
     storage: PlatformStorage? = null,
     bootStartManager: BootStartManager? = null,
+    batteryController: BatteryOptimizationController? = null,
     mihomoVersion: String = "",
     onScanQR: ((callback: (String?) -> Unit) -> Unit)? = null,
     wifiPolicyController: WifiPolicyController? = null,
@@ -112,6 +114,7 @@ fun App(
                     filePicker = filePicker,
                     storage = storage,
                     bootStartManager = bootStartManager,
+                    batteryController = batteryController,
                     mihomoVersion = mihomoVersion,
                     onScanQR = onScanQR,
                     wifiPolicyController = wifiPolicyController,

@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.mishka.BuildConfig
 import top.yukonga.mishka.R
+import top.yukonga.mishka.platform.BatteryOptimizationController
 import top.yukonga.mishka.platform.BootStartManager
 import top.yukonga.mishka.platform.PlatformStorage
 import top.yukonga.mishka.platform.ProxyServiceBridge
@@ -76,6 +77,7 @@ fun SettingsScreen(
     onNavigateBackup: () -> Unit = {},
     onNavigateAbout: () -> Unit = {},
     bootStartManager: BootStartManager? = null,
+    batteryController: BatteryOptimizationController? = null,
     storage: PlatformStorage? = null,
     onHideTaskCardChange: ((Boolean) -> Unit)? = null,
     allowLan: Boolean = false,
@@ -86,6 +88,10 @@ fun SettingsScreen(
     val scrollBehavior = MiuixScrollBehavior()
     var isAutoStartEnabled by remember {
         mutableStateOf(bootStartManager?.isEnabled() ?: false)
+    }
+    // 电池优化白名单状态：进入页面时读取，跳转系统设置返回后由下次进入刷新
+    var isIgnoringBattery by remember {
+        mutableStateOf(batteryController?.isIgnoring() ?: false)
     }
     var isDynamicNotificationEnabled by remember {
         mutableStateOf(storage?.getString(StorageKeys.DYNAMIC_NOTIFICATION, "true") != "false")
@@ -343,6 +349,22 @@ fun SettingsScreen(
                                 onCheckedChange = { checked ->
                                     bootStartManager.setEnabled(checked)
                                     isAutoStartEnabled = checked
+                                },
+                            )
+                        })
+                    }
+                    if (batteryController != null) {
+                        add(CardItem("batteryOptimization") {
+                            ArrowPreference(
+                                title = stringResource(R.string.settings_battery_optimization),
+                                summary = stringResource(
+                                    if (isIgnoringBattery) R.string.settings_battery_optimization_allowed
+                                    else R.string.settings_battery_optimization_not_allowed,
+                                ),
+                                onClick = {
+                                    batteryController.openSettings()
+                                    // 从系统页返回后下次进入刷新；这里先按当前已知态展示
+                                    isIgnoringBattery = batteryController.isIgnoring()
                                 },
                             )
                         })
