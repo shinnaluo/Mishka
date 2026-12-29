@@ -114,6 +114,12 @@ class ProxyViewModel(
     )
     val showGroupIcons: StateFlow<Boolean> = _showGroupIcons.asStateFlow()
 
+    // 隐藏已测速但失败的节点；未测速（无延迟记录）的节点仍保留
+    private val _hideUnreachable = MutableStateFlow(
+        storage?.getString(StorageKeys.PROXY_HIDE_UNREACHABLE, "false") == "true"
+    )
+    val hideUnreachable: StateFlow<Boolean> = _hideUnreachable.asStateFlow()
+
     private var repository: MihomoRepository? = null
 
     // mihomo 重启切 client 时取消旧的 loadProxies 协程，防止其 HTTP 响应已读完但 UI 写回
@@ -193,6 +199,11 @@ class ProxyViewModel(
     fun updateShowGroupIcons(enabled: Boolean) {
         _showGroupIcons.value = enabled
         storage?.putString(StorageKeys.PROXY_GROUP_SHOW_ICONS, enabled.toString())
+    }
+
+    fun updateHideUnreachable(enabled: Boolean) {
+        _hideUnreachable.value = enabled
+        storage?.putString(StorageKeys.PROXY_HIDE_UNREACHABLE, if (enabled) "true" else "false")
     }
 
     fun setRepository(repo: MihomoRepository?) {

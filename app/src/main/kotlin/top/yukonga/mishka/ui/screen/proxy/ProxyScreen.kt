@@ -155,6 +155,7 @@ private class GroupRowsCacheEntry(
     val delays: ImmutableMap<String, Int>,
     val tcpDelays: ImmutableMap<String, Int>,
     val sortOption: Int,
+    val hideUnreachable: Boolean,
     val rows: ImmutableList<ImmutableList<String>>,
 )
 
@@ -174,6 +175,7 @@ fun ProxyScreen(
     val sortOption = viewModel?.sortOption?.collectAsStateWithLifecycle()?.value ?: 0
     val singleColumn = viewModel?.singleColumn?.collectAsStateWithLifecycle()?.value == true
     val showGroupIcons = viewModel?.showGroupIcons?.collectAsStateWithLifecycle()?.value ?: true
+    val hideUnreachable = viewModel?.hideUnreachable?.collectAsStateWithLifecycle()?.value == true
     ProxyScreenContent(
         modifier = modifier,
         bottomPadding = bottomPadding,
@@ -181,6 +183,7 @@ fun ProxyScreen(
         sortOption = sortOption,
         singleColumn = singleColumn,
         showGroupIcons = showGroupIcons,
+        hideUnreachable = hideUnreachable,
         onTestNodeDelay = { groupName, nodeName -> viewModel?.testNodeDelay(groupName, nodeName) },
         onTestNodeTcp = { groupName, nodeName -> viewModel?.testNodeTcpDelay(groupName, nodeName) },
         onSelectProxy = { groupName, proxyName -> viewModel?.selectProxy(groupName, proxyName) },
@@ -193,6 +196,7 @@ fun ProxyScreen(
         onUpdateSortOption = { viewModel?.updateSortOption(it) },
         onUpdateSingleColumn = { viewModel?.updateSingleColumn(it) },
         onUpdateShowGroupIcons = { viewModel?.updateShowGroupIcons(it) },
+        onUpdateHideUnreachable = { viewModel?.updateHideUnreachable(it) },
     )
 }
 
@@ -204,6 +208,7 @@ private fun ProxyScreenContent(
     sortOption: Int = 0,
     singleColumn: Boolean = false,
     showGroupIcons: Boolean = true,
+    hideUnreachable: Boolean = false,
     onTestNodeDelay: (String, String) -> Unit = { _, _ -> },
     onTestNodeTcp: (String, String) -> Unit = { _, _ -> },
     onSelectProxy: (String, String) -> Unit = { _, _ -> },
@@ -216,6 +221,7 @@ private fun ProxyScreenContent(
     onUpdateSortOption: (Int) -> Unit = {},
     onUpdateSingleColumn: (Boolean) -> Unit = {},
     onUpdateShowGroupIcons: (Boolean) -> Unit = {},
+    onUpdateHideUnreachable: (Boolean) -> Unit = {},
 ) {
     val singleColumnProgress = animateFloatAsState(
         targetValue = if (singleColumn) 1f else 0f,
@@ -333,13 +339,17 @@ private fun ProxyScreenContent(
         val tcpDelays = uiState.tcpDelays
         val cached = rowsCache[group.name]
         if (cached != null && cached.all === group.all && cached.delays === group.delays &&
-            cached.tcpDelays === tcpDelays && cached.sortOption == option
+            cached.tcpDelays === tcpDelays && cached.sortOption == option &&
+            cached.hideUnreachable == hideUnreachable
         ) {
             return cached.rows
         }
         val sorted = sortNodes(group.all, group.delays, tcpDelays, option)
-        val chunked = sorted.chunked(2).map { it.toPersistentList() }.toPersistentList()
-        rowsCache[group.name] = GroupRowsCacheEntry(group.all, group.delays, tcpDelays, option, chunked)
+        val visible = filterUnreachable(sorted, group.delays, tcpDelays, hideUnreachable)
+        val chunked = visible.chunked(2).map { it.toPersistentList() }.toPersistentList()
+        rowsCache[group.name] = GroupRowsCacheEntry(
+            group.all, group.delays, tcpDelays, option, hideUnreachable, chunked,
+        )
         return chunked
     }
 
@@ -581,8 +591,9 @@ private fun ProxyScreenContent(
                                     )
                                 }
                             } else {
-                                val sortedNodes = remember(selectedGroup.all, selectedGroup.delays, sortOption) {
-                                    sortNodes(selectedGroup.all, selectedGroup.delays, uiState.tcpDelays, sortOption)
+                                val sortedNodes = remember(selectedGroup.all, selectedGroup.delays, sortOption, hideUnreachable) {
+                                    val sorted = sortNodes(selectedGroup.all, selectedGroup.delays, uiState.tcpDelays, sortOption)
+                                    filterUnreachable(sorted, selectedGroup.delays, uiState.tcpDelays, hideUnreachable)
                                 }
                                 val onSelectThisGroup = remember(onSelectProxyStable, selectedGroup.name) {
                                     { proxyName: String -> onSelectProxyStable(selectedGroup.name, proxyName) }
@@ -920,6 +931,7 @@ private fun ProxyScreenContent(
         val reverseLabel = stringResource(R.string.proxy_sort_reverse)
         val singleColumnLabel = stringResource(R.string.proxy_single_column)
         val showGroupIconsLabel = stringResource(R.string.proxy_show_group_icons)
+        val hideUnreachableLabel = stringResource(R.string.proxy_hide_unreachable)
         val currentKey = sortOption / 2
         val isReverse = sortOption % 2 != 0
         val sortEntries = remember(sortOption, sortLabels, reverseLabel) {
@@ -949,8 +961,10 @@ private fun ProxyScreenContent(
         val moreEntries = remember(
             singleColumn,
             showGroupIcons,
+            hideUnreachable,
             singleColumnLabel,
             showGroupIconsLabel,
+            hideUnreachableLabel,
             pickBestLabel,
             pickLossBestLabel,
             selectedGroupName,
@@ -968,6 +982,11 @@ private fun ProxyScreenContent(
                             text = showGroupIconsLabel,
                             selected = showGroupIcons,
                             onClick = { onUpdateShowGroupIcons(!showGroupIcons) },
+                        ),
+                        DropdownItem(
+                            text = hideUnreachableLabel,
+                            selected = hideUnreachable,
+                            onClick = { onUpdateHideUnreachable(!hideUnreachable) },
                         ),
                     ),
                 ),
@@ -1598,6 +1617,28 @@ private fun sortNodes(
 
         else -> if (reverse) names.reversed() else names
     }
+}
+
+/**
+ * 节点是否测速失败：有延迟记录但 HTTP/TCP 延迟都 ≤ 0。未测速（无任何记录）不算失败，
+ * 避免开关一开首屏把还没测过的节点也清空。
+ */
+private fun isUnreachable(name: String, delays: Map<String, Int>, tcpDelays: Map<String, Int>): Boolean {
+    val http = delays[name]
+    val tcp = tcpDelays[name]
+    val hasRecord = http != null || tcp != null
+    val reachable = (http != null && http > 0) || (tcp != null && tcp > 0)
+    return hasRecord && !reachable
+}
+
+private fun filterUnreachable(
+    names: List<String>,
+    delays: Map<String, Int>,
+    tcpDelays: Map<String, Int>,
+    hideUnreachable: Boolean,
+): List<String> {
+    if (!hideUnreachable) return names
+    return names.filterNot { isUnreachable(it, delays, tcpDelays) }
 }
 
 private fun sampleProxyUiState(): ProxyUiState = ProxyUiState(

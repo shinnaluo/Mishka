@@ -69,6 +69,12 @@ object StorageKeys {
     // 节点单列显示，默认 false（每行 2 个）
     const val PROXY_NODE_SINGLE_COLUMN = "proxy_node_single_column"
 
+    // 隐藏测速失败（超时/拒绝/不支持）的节点；未测速节点保留，避免首屏被清空
+    const val PROXY_HIDE_UNREACHABLE = "proxy_hide_unreachable"
+
+    // 流媒体解锁检测总开关，默认关；未启用时不发起任何流媒体探测
+    const val STREAMING_DETECT_ENABLED = "streaming_detect_enabled"
+
     // 测速地址（空串 = 用组内自带 url，没有则用 gstatic generate_204）
     const val SPEEDTEST_URL = "speedtest_url"
 
