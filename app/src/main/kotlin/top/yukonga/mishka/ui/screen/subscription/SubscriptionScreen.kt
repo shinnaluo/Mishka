@@ -46,6 +46,7 @@ import top.yukonga.mishka.ui.component.AdaptiveTopAppBar
 import top.yukonga.mishka.ui.component.AppSymbols
 import top.yukonga.mishka.ui.component.GlassDialogTextButton
 import top.yukonga.mishka.ui.component.TopBarIconButton
+import top.yukonga.mishka.ui.component.TopLayer
 import top.yukonga.mishka.ui.component.blur.BlurredBar
 import top.yukonga.mishka.ui.component.blur.LocalPageBackdrop
 import top.yukonga.mishka.ui.component.blur.rememberBlurBackdrop
@@ -572,21 +573,23 @@ private fun SubscriptionItem(
         }
     }
 
-    GlassIconDropdownMenu(
-        show = showMoreMenu,
-        onDismissRequest = { showMoreMenu = false },
-        anchor = moreAnchor,
-        anchorContent = {
-            Icon(
-                imageVector = AppSymbols.MoreCircle,
-                contentDescription = null,
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.size(20.dp),
-            )
-        },
-        entries = moreEntries,
-        backdrop = LocalPageBackdrop.current,
-    )
+    TopLayer {
+        GlassIconDropdownMenu(
+            show = showMoreMenu,
+            onDismissRequest = { showMoreMenu = false },
+            anchor = moreAnchor,
+            anchorContent = {
+                Icon(
+                    imageVector = AppSymbols.MoreCircle,
+                    contentDescription = null,
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.size(20.dp),
+                )
+            },
+            entries = moreEntries,
+            backdrop = LocalPageBackdrop.current,
+        )
+    }
 }
 
 private fun sampleSubscriptionUiState(): SubscriptionUiState = SubscriptionUiState(
