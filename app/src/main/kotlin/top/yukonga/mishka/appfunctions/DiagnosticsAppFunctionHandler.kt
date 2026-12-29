@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.mishka.data.api.MihomoConnectionManager
-import top.yukonga.mishka.domain.repository.MihomoRepository
 import top.yukonga.mishka.viewmodel.LogViewModel
 import top.yukonga.mishka.viewmodel.ProxyViewModel
 

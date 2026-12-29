@@ -2,7 +2,6 @@ package top.yukonga.mishka.platform
 
 import android.Manifest
 import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.Dispatchers
