@@ -16,6 +16,8 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -77,6 +79,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -133,6 +136,7 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassIconDropdownMenu
@@ -230,6 +234,8 @@ private fun ProxyScreenContent(
     )
     val scrollBehavior = MiuixScrollBehavior()
     val groups = uiState.groups
+    // 组内节点搜索词；仅作用于当前详情组，离开页面即清空
+    val searchQuery = rememberTextFieldState()
     val containerSize = LocalContainerSize.current ?: LocalWindowInfo.current.containerSize
     val density = LocalPlatformDensity.current ?: LocalDensity.current
     val maxAnimRows = remember(containerSize.height, density) {
@@ -591,9 +597,11 @@ private fun ProxyScreenContent(
                                     )
                                 }
                             } else {
-                                val sortedNodes = remember(selectedGroup.all, selectedGroup.delays, sortOption, hideUnreachable) {
+                                val query = searchQuery.text.toString().trim()
+                                val sortedNodes = remember(selectedGroup.all, selectedGroup.delays, sortOption, hideUnreachable, query) {
                                     val sorted = sortNodes(selectedGroup.all, selectedGroup.delays, uiState.tcpDelays, sortOption)
-                                    filterUnreachable(sorted, selectedGroup.delays, uiState.tcpDelays, hideUnreachable)
+                                    val reachable = filterUnreachable(sorted, selectedGroup.delays, uiState.tcpDelays, hideUnreachable)
+                                    filterByName(reachable, query)
                                 }
                                 val onSelectThisGroup = remember(onSelectProxyStable, selectedGroup.name) {
                                     { proxyName: String -> onSelectProxyStable(selectedGroup.name, proxyName) }
@@ -617,6 +625,18 @@ private fun ProxyScreenContent(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
+                                    item(
+                                        key = "detail_search:${selectedGroup.name}",
+                                        span = { GridItemSpan(maxLineSpan) },
+                                    ) {
+                                        TextField(
+                                            state = searchQuery,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            label = stringResource(R.string.proxy_search_hint),
+                                            useLabelAsPlaceholder = true,
+                                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                        )
+                                    }
                                     item(
                                         key = "detail_header:${selectedGroup.name}",
                                         span = { GridItemSpan(maxLineSpan) },
@@ -1639,6 +1659,12 @@ private fun filterUnreachable(
 ): List<String> {
     if (!hideUnreachable) return names
     return names.filterNot { isUnreachable(it, delays, tcpDelays) }
+}
+
+/** 按名称大小写不敏感过滤；查询词为空时原样返回。 */
+private fun filterByName(names: List<String>, query: String): List<String> {
+    if (query.isEmpty()) return names
+    return names.filter { it.contains(query, ignoreCase = true) }
 }
 
 private fun sampleProxyUiState(): ProxyUiState = ProxyUiState(
