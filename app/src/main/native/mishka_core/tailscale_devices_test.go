@@ -30,28 +30,28 @@ func TestTailscaleDeviceSnapshot(t *testing.T) {
 		SelfNode: self.View(),
 		Peers:    []tailcfg.NodeView{offline.View(), self.View(), unknown.View(), online.View()},
 	}}
-	if got := devices.update(nil, false, n); got != nil {
+	if got := devices.update(nil, false, n, nil); got != nil {
 		t.Fatalf("disconnected list: %v", got)
 	}
-	payload, err := json.Marshal(devices.update(lc, false, ipn.Notify{}))
+	payload, err := json.Marshal(devices.update(lc, false, ipn.Notify{}, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = `{"selfAddress":"100.64.0.1","devices":[{"id":"online","name":"设备🖥","address":"100.64.0.2","dnsName":"online.tailnet.ts.net","os":"android","online":true,"owner":"","lastSeen":0,"tags":null},{"id":"9007199254740993","name":"unknown","address":"fd7a:115c:a1e0::3","dnsName":"unknown.tailnet.ts.net","os":"","online":null,"owner":"","lastSeen":0,"tags":null},{"id":"offline","name":"A","address":"","dnsName":"","os":"","online":false,"owner":"","lastSeen":0,"tags":null}]}`
+	const want = `{"selfAddress":"100.64.0.1","devices":[{"id":"online","name":"设备🖥","address":"100.64.0.2","dnsName":"online.tailnet.ts.net","os":"android","online":true,"owner":"","lastSeen":0,"tags":null,"linkMode":"","linkAddr":""},{"id":"9007199254740993","name":"unknown","address":"fd7a:115c:a1e0::3","dnsName":"unknown.tailnet.ts.net","os":"","online":null,"owner":"","lastSeen":0,"tags":null,"linkMode":"","linkAddr":""},{"id":"offline","name":"A","address":"","dnsName":"","os":"","online":false,"owner":"","lastSeen":0,"tags":null,"linkMode":"","linkAddr":""}]}`
 	if string(payload) != want {
 		t.Fatalf("snapshot = %s, want %s", payload, want)
 	}
 
 	online.Online = &offlineNow
-	got := devices.update(lc, false, ipn.Notify{PeersChanged: []*tailcfg.Node{online}, PeersRemoved: []tailcfg.NodeID{unknown.ID}})
+	got := devices.update(lc, false, ipn.Notify{PeersChanged: []*tailcfg.Node{online}, PeersRemoved: []tailcfg.NodeID{unknown.ID}}, nil)
 	if got == nil || len(got.Devices) != 2 || got.Devices[0].ID != "offline" || got.Devices[1].ID != "online" || got.Devices[1].Online == nil || *got.Devices[1].Online {
 		t.Fatalf("snapshot after peer delta = %+v", got)
 	}
-	if got := devices.update(lc, false, ipn.Notify{SelfChange: self}); got == nil || len(got.Devices) != 0 {
+	if got := devices.update(lc, false, ipn.Notify{SelfChange: self}, nil); got == nil || len(got.Devices) != 0 {
 		t.Fatalf("complete empty netmap must replace old peers: %#v", got)
 	}
-	devices.update(nil, true, ipn.Notify{})
-	if got := devices.update(lc, false, ipn.Notify{}); got != nil {
+	devices.update(nil, true, ipn.Notify{}, nil)
+	if got := devices.update(lc, false, ipn.Notify{}, nil); got != nil {
 		t.Fatalf("reconnecting without a fresh netmap must leave the list unavailable: %+v", got)
 	}
 }

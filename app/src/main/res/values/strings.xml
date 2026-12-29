@@ -351,6 +351,9 @@
     <string name="tailscale_device_owner">Owner</string>
     <string name="tailscale_device_tags">Tags</string>
     <string name="tailscale_device_last_seen">Last seen</string>
+    <string name="tailscale_device_link">Connection</string>
+    <string name="tailscale_link_direct">Direct</string>
+    <string name="tailscale_link_relay">Relay</string>
     <string name="tailscale_configured_subnets">Configured subnets</string>
     <string name="tailscale_ipv6_subnets_inactive">IPv6 subnets not active in this VPN session</string>
     <string name="tailscale_probe">Test connectivity</string>

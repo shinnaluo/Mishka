@@ -347,6 +347,9 @@
     <string name="tailscale_device_owner">擁有者</string>
     <string name="tailscale_device_tags">標籤</string>
     <string name="tailscale_device_last_seen">最後上線</string>
+    <string name="tailscale_device_link">連線路徑</string>
+    <string name="tailscale_link_direct">直連</string>
+    <string name="tailscale_link_relay">中繼</string>
     <string name="tailscale_configured_subnets">已設定的子網路</string>
     <string name="tailscale_ipv6_subnets_inactive">目前 VPN 工作階段未啟用的 IPv6 子網路</string>
     <string name="tailscale_probe">測試連線</string>

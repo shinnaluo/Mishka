@@ -586,7 +586,8 @@ private fun TailscaleDeviceDialog(
         val hasOwner = device.owner.isNotBlank()
         val hasTags = !device.tags.isNullOrEmpty()
         val hasLastSeen = device.lastSeen > 0
-        if (hasAddress || hasDnsName || hasOwner || hasTags || hasLastSeen) {
+        val hasLink = device.linkMode == "direct" || device.linkMode == "relay"
+        if (hasAddress || hasDnsName || hasOwner || hasTags || hasLastSeen || hasLink) {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 if (hasAddress) {
                     BasicComponent(
@@ -620,6 +621,17 @@ private fun TailscaleDeviceDialog(
                     BasicComponent(
                         title = stringResource(R.string.tailscale_device_last_seen),
                         summary = formatExpireAsLocal(device.lastSeen),
+                    )
+                }
+                if (hasLink) {
+                    val linkLabel = if (device.linkMode == "direct") {
+                        stringResource(R.string.tailscale_link_direct)
+                    } else {
+                        stringResource(R.string.tailscale_link_relay)
+                    }
+                    BasicComponent(
+                        title = stringResource(R.string.tailscale_device_link),
+                        summary = if (device.linkAddr.isNotEmpty()) "$linkLabel · ${device.linkAddr}" else linkLabel,
                     )
                 }
             }

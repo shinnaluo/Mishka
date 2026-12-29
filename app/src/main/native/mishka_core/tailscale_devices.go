@@ -31,6 +31,8 @@ type tailscaleDevice struct {
 	Owner    string     `json:"owner"`
 	LastSeen int64      `json:"lastSeen"`
 	Tags     []string   `json:"tags"`
+	LinkMode string     `json:"linkMode"` // direct | relay | ""（未知/未连通）
+	LinkAddr string     `json:"linkAddr"` // 直连对端地址，或 relay 的 DERP 区域码
 }
 
 type tailscaleSnapshot struct {
@@ -67,7 +69,7 @@ func (d *tailscaleDevices) watchDevices(ctx context.Context, lc *local.Client) e
 		maxBackoff     = 2 * time.Second
 		mask           = ipn.NotifyInitialState | ipn.NotifyInitialNetMap | ipn.NotifyPeerChanges | ipn.NotifyNoPrivateKeys
 	)
-	defer d.update(nil, true, ipn.Notify{})
+	defer d.update(nil, true, ipn.Notify{}, nil)
 	recovering := false
 	for backoff := initialBackoff; ctx.Err() == nil; backoff = min(2*backoff, maxBackoff) {
 		watcher, err := lc.WatchIPNBus(ctx, mask)
@@ -76,13 +78,13 @@ func (d *tailscaleDevices) watchDevices(ctx context.Context, lc *local.Client) e
 		}
 		if err == nil {
 			started := time.Now()
-			d.readDevices(lc, watcher)
+			d.readDevices(ctx, lc, watcher)
 			_ = watcher.Close()
 			if ctx.Err() != nil {
 				break
 			}
 			// 丢失的增量无法补齐；下一次订阅必须从完整快照开始。
-			d.update(nil, true, ipn.Notify{})
+			d.update(nil, true, ipn.Notify{}, nil)
 			reportTailscale(tailscaleConnecting, "")
 			recovering = true
 			if time.Since(started) >= maxBackoff {
@@ -100,7 +102,7 @@ func (d *tailscaleDevices) watchDevices(ctx context.Context, lc *local.Client) e
 	return ctx.Err()
 }
 
-func (d *tailscaleDevices) readDevices(lc *local.Client, watcher *local.IPNBusWatcher) {
+func (d *tailscaleDevices) readDevices(ctx context.Context, lc *local.Client, watcher *local.IPNBusWatcher) {
 	var state ipn.State
 	var loginURL string
 	phase := tailscaleConnecting
@@ -134,8 +136,20 @@ func (d *tailscaleDevices) readDevices(lc *local.Client, watcher *local.IPNBusWa
 		if phase == tailscaleConnected {
 			connectedClient = lc
 		}
+		// 连接路径只能从 Status 的 PeerStatus 取；随事件刷新，不起独立定时器。拉取失败时 links 留 nil。
+		var links map[tailcfg.NodeID]*ipnstate.PeerStatus
+		if connectedClient != nil {
+			if st, err := lc.Status(ctx); err == nil && st != nil {
+				links = make(map[tailcfg.NodeID]*ipnstate.PeerStatus, len(st.Peer))
+				for _, peer := range st.Peer {
+					if peer.NodeID != 0 {
+						links[peer.NodeID] = peer
+					}
+				}
+			}
+		}
 		reset := n.State != nil && (state == ipn.NeedsLogin || state == ipn.Stopped || state == ipn.InUseOtherUser)
-		snapshot := d.update(connectedClient, reset, n)
+		snapshot := d.update(connectedClient, reset, n, links)
 		if phaseChanged {
 			detail := ""
 			if phase == tailscaleNeedsLogin {
@@ -150,7 +164,7 @@ func (d *tailscaleDevices) readDevices(lc *local.Client, watcher *local.IPNBusWa
 	}
 }
 
-func (d *tailscaleDevices) update(client *local.Client, reset bool, n ipn.Notify) *tailscaleSnapshot {
+func (d *tailscaleDevices) update(client *local.Client, reset bool, n ipn.Notify, links map[tailcfg.NodeID]*ipnstate.PeerStatus) *tailscaleSnapshot {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	reconnected := d.client == nil && client != nil
@@ -193,6 +207,23 @@ func (d *tailscaleDevices) update(client *local.Client, reset bool, n ipn.Notify
 		for _, node := range n.PeersChanged {
 			changed = d.put(node.View()) || changed
 		}
+	}
+	// Status 是全量 peer 快照；拉取失败时 links 为 nil，保留上一次连接路径，避免清空造成回跳。
+	if links != nil {
+		for id := range d.peers {
+			device := d.peers[id]
+			device.LinkMode, device.LinkAddr = "", ""
+			d.peers[id] = device
+		}
+		for id, peer := range links {
+			device, ok := d.peers[id]
+			if !ok {
+				continue
+			}
+			applyLink(&device, peer)
+			d.peers[id] = device
+		}
+		changed = true
 	}
 	if client == nil || d.peers == nil || !(changed || reconnected) {
 		return nil
@@ -290,6 +321,18 @@ func mergeProfiles(base, extra map[tailcfg.UserID]tailcfg.UserProfileView) map[t
 		merged[id] = prof
 	}
 	return merged
+}
+
+// applyLink 按 PeerStatus 判定连接路径：CurAddr 非空为直连，否则 Relay 非空为 DERP 中继。
+func applyLink(device *tailscaleDevice, peer *ipnstate.PeerStatus) {
+	switch {
+	case peer.CurAddr != "":
+		device.LinkMode, device.LinkAddr = "direct", peer.CurAddr
+	case peer.Relay != "":
+		device.LinkMode, device.LinkAddr = "relay", peer.Relay
+	default:
+		device.LinkMode, device.LinkAddr = "", ""
+	}
 }
 
 // deviceEqual 逐字段比较两个设备；切片字段用 slices.Equal，避免结构体含切片无法直接 == 比较。

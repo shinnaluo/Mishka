@@ -40,6 +40,8 @@ internal data class TailscaleDevice(
     val owner: String = "",
     val lastSeen: Long = 0,
     val tags: List<String>? = null,
+    val linkMode: String = "",
+    val linkAddr: String = "",
 )
 
 @Serializable
